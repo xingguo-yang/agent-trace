@@ -1,0 +1,14 @@
+node_modules/
+dist/
+*.sqlite*
+.env
+.DS_Store
+.lingeebuild/
+.env.*
+*.log
+*.db
+*.db-*
+open.html
+open-*.html
+rollout-traces/
+.codex/

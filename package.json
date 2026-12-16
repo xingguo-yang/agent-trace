@@ -1,0 +1,33 @@
+{
+  "name": "agent-trace",
+  "description": "Local trace viewer for AI agent sessions, model requests and tool calls",
+  "license": "MIT",
+  "repository": "github:xingguo-yang/agent-trace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "start": "npm run build && node server/main.ts",
+    "serve": "node server/main.ts",
+    "test": "node --test tests/*.test.ts",
+    "test:e2e": "npm run build && node --test tests/browser.e2e.ts"
+  },
+  "dependencies": {
+    "lucide-react": "^0.577.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "playwright-core": "^1.66.0",
+    "typescript": "5.9",
+    "vite": "^7.3.8"
+  }
+}

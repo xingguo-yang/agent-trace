@@ -1,0 +1,2311 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Agent Trace · 本地交互原型</title>
+    <style>
+      :root {
+        --ink: #18262e;
+        --dim: #66757f;
+        --line: #dfe5e8;
+        --soft: #f6f8f9;
+        --teal: #08766b;
+        --green: #008577;
+        --mint: #e1f4ef;
+        --violet: #7156b7;
+        --amber: #a86210;
+        --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+        --side: clamp(290px, 25vw, 360px);
+        font:
+          14px/1.55 -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+        color: var(--ink);
+        background: white;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body,
+      h1,
+      h2,
+      p,
+      pre {
+        margin: 0;
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        white-space: nowrap;
+      }
+      button:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid #197f74;
+        outline-offset: 2px;
+      }
+      button:hover {
+        color: var(--teal);
+      }
+      svg {
+        width: 16px;
+        height: 16px;
+        flex: none;
+        vertical-align: middle;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        fill: none;
+      }
+      .mono,
+      code {
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      .top {
+        height: 59px;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 0 23px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 680;
+        letter-spacing: -0.5px;
+        font-size: 18px;
+      }
+      .logo {
+        width: 29px;
+        height: 29px;
+        border-radius: 8px;
+        display: grid;
+        place-items: center;
+        background: #0c776b;
+        color: white;
+      }
+      .logo svg {
+        width: 22px;
+        height: 22px;
+      }
+      .top .path {
+        border-left: 1px solid var(--line);
+        padding-left: 17px;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 13px;
+        color: var(--dim);
+      }
+      .top .path strong {
+        color: var(--ink);
+        font-weight: 550;
+      }
+      .example {
+        font-size: 12px;
+        color: #705524;
+        padding: 3px 9px;
+        background: #fbf4e7;
+        border: 1px solid #f1e5cc;
+        border-radius: 6px;
+        display: flex;
+        gap: 5px;
+        align-items: center;
+        margin-left: auto;
+      }
+      .example svg {
+        width: 14px;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: var(--side) minmax(0, 1fr);
+        height: calc(100dvh - 59px);
+      }
+      aside {
+        background: #f8fafb;
+        border-right: 1px solid var(--line);
+        padding: 17px 12px 24px;
+        overflow: auto;
+        font-size: 13px;
+      }
+      .asideTitle {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 0 6px 13px 8px;
+      }
+      h2 {
+        font-size: 14px;
+        font-weight: 630;
+      }
+      .muted {
+        color: var(--dim);
+      }
+      .small {
+        font-size: 12px;
+      }
+      .search {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 5px 15px;
+        padding: 7px 10px;
+        background: white;
+        border: 1px solid #d9e1e5;
+        border-radius: 7px;
+        color: var(--dim);
+      }
+      .search:focus-within {
+        border-color: var(--teal);
+      }
+      .search input {
+        width: 100%;
+        min-width: 0;
+        background: none;
+        border: none;
+        outline: 0;
+        font-size: 13px;
+        color: var(--ink);
+      }
+      .search input::placeholder {
+        color: #83919b;
+      }
+      .group {
+        margin: 9px 0 15px;
+      }
+      .session,
+      .turn,
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 0;
+        width: 100%;
+        border-radius: 6px;
+        padding: 0 6px 0 0;
+        text-align: left;
+        justify-content: start;
+      }
+      .session {
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .branchSelect {
+        flex: 1;
+        min-width: 0;
+        justify-content: flex-start;
+        padding: 9px 3px 9px 0;
+        gap: 7px;
+      }
+      .toggle {
+        flex: none;
+        align-self: stretch;
+        width: 28px;
+        border-radius: 6px;
+      }
+      .toggle:hover {
+        background: #dbe9e9;
+      }
+      .toggle:hover .chev {
+        color: var(--teal);
+      }
+      .turn {
+        padding-left: 14px;
+        color: #44545d;
+        font-weight: 510;
+        font-size: 13px;
+      }
+      .turn .num {
+        color: var(--dim);
+        font: 11px var(--mono);
+        letter-spacing: 0.1px;
+      }
+      .turn .ellipsis,
+      .session .ellipsis,
+      .row .ellipsis {
+        min-width: 0;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .chev {
+        display: inline-flex;
+        color: #6c7e89;
+        transition: transform 0.12s;
+      }
+      .chev svg {
+        width: 14px;
+        height: 14px;
+      }
+      .chev.down {
+        transform: rotate(90deg);
+      }
+      .session:hover,
+      .turn:hover,
+      .row:hover {
+        background: #edf1f3;
+      }
+      .tag {
+        margin-left: auto;
+        font-size: 10.5px;
+        letter-spacing: 0.15px;
+        color: var(--dim);
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        padding: 1px 5px;
+        font-weight: 500;
+      }
+      .duration {
+        margin-left: auto;
+        font: 11.5px var(--mono);
+        color: var(--dim);
+        font-variant-numeric: tabular-nums;
+      }
+      .row {
+        padding: 8px 8px 8px 49px;
+        font-size: 13px;
+        position: relative;
+        gap: 8px;
+      }
+      .row:before,
+      .row:after {
+        content: "";
+        position: absolute;
+        pointer-events: none;
+        left: 27px;
+      }
+      .row:before {
+        border-left: 1px solid #d7e0e4;
+        top: 0;
+        bottom: 0;
+      }
+      .row:last-child:before {
+        bottom: 50%;
+      }
+      .row:after {
+        border-bottom: 1px solid #d7e0e4;
+        top: 50%;
+        width: 14px;
+      }
+      .row.nested {
+        padding-left: 69px;
+      }
+      .row.nested:after {
+        left: 55px;
+        width: 8px;
+        height: 50%;
+        top: 0;
+        border-left: 1px solid #d7e0e4;
+        border-radius: 0 0 0 4px;
+      }
+      .typeIcon {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 5px;
+      }
+      .typeIcon svg {
+        width: 16px;
+        height: 16px;
+        stroke-width: 1.8;
+      }
+      .typeIcon.sessionIcon {
+        background: #e5effb;
+        color: #375e95;
+      }
+      .typeIcon.turnIcon {
+        color: #4c687d;
+        background: #e9eff3;
+      }
+      .model .typeIcon,
+      .typeIcon.model {
+        color: var(--teal);
+        background: #def2ed;
+      }
+      .tool .typeIcon,
+      .typeIcon.tool {
+        color: var(--violet);
+        background: #eee9f9;
+      }
+      .session.active,
+      .turn.active,
+      .row.active {
+        color: #006e61;
+        background: #dbf1ec;
+        font-weight: 600;
+      }
+      .active .duration,
+      .active .num {
+        color: #147268;
+      }
+      .row.active .typeIcon {
+        background: transparent;
+      }
+      .row .hint {
+        font-size: 11px;
+        color: #74828b;
+        font-weight: 400;
+      }
+      .error {
+        color: #ba4936 !important;
+      }
+      .dot {
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+        flex: none;
+      }
+      .sectionLabel {
+        color: var(--dim);
+        font-size: 12px;
+        font-weight: 500;
+        margin: 17px 8px 3px;
+      }
+      #content {
+        overflow: auto;
+        padding: 22px clamp(18px, 2.3vw, 38px) 27px;
+        min-width: 0;
+      }
+      .crumb {
+        display: flex;
+        gap: 7px;
+        align-items: center;
+        color: var(--dim);
+        font-size: 12px;
+        flex-wrap: wrap;
+      }
+      .crumb svg {
+        width: 12px;
+        height: 12px;
+        color: #8897a1;
+      }
+      .crumb button {
+        white-space: normal;
+        text-align: left;
+      }
+      .crumb button:hover {
+        text-decoration: underline;
+      }
+      .headline {
+        display: flex;
+        align-items: center;
+        margin: 12px 0;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      h1 {
+        font-size: 23px;
+        font-weight: 640;
+        letter-spacing: -0.65px;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
+      }
+      .headline .typeIcon {
+        border-radius: 9px;
+        width: 34px;
+        height: 34px;
+        display: grid;
+        place-items: center;
+      }
+      .headline .typeIcon svg {
+        width: 20px;
+        height: 20px;
+      }
+      .status {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 8px;
+        background: #ebf7f0;
+        color: #23764f;
+        font-size: 12px;
+        border-radius: 5px;
+      }
+      .status.error {
+        background: #fff0ed;
+      }
+      .status.running {
+        color: #2865a2;
+        background: #edf5ff;
+      }
+      .status.unknown {
+        color: var(--dim);
+        background: #f0f3f5;
+      }
+      .segment {
+        display: inline-flex;
+        gap: 2px;
+        align-items: center;
+        padding: 3px;
+        background: #f0f3f5;
+        border-radius: 7px;
+        font-size: 12px;
+        color: #53636e;
+        max-width: 100%;
+      }
+      .segment button {
+        padding: 5px 11px;
+        line-height: 1.5;
+        border-radius: 5px;
+      }
+      .segment [aria-pressed="true"] {
+        background: white;
+        color: #192c34;
+        box-shadow: 0 1px 3px #233a4b22;
+        font-weight: 550;
+      }
+      .headline .segment {
+        margin-left: auto;
+      }
+      .metrics {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: var(--dim);
+        margin: 10px 0 18px;
+      }
+      .metric {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .metric strong {
+        color: #263941;
+        font-weight: 550;
+        font-variant-numeric: tabular-nums;
+        font-size: 13px;
+      }
+      .metric.rate strong {
+        color: var(--teal);
+      }
+      .metric svg {
+        height: 14px;
+        width: 14px;
+      }
+      .timeline {
+        border-top: 1px solid var(--line);
+        padding: 14px 0 17px;
+      }
+      .timeLabel {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: var(--dim);
+        margin-bottom: 9px;
+      }
+      .timeLabel strong {
+        color: var(--ink);
+        font-weight: 550;
+        font-size: 13px;
+        margin-right: auto;
+      }
+      .legend {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .legend b {
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
+        background: var(--teal);
+      }
+      .legend:nth-of-type(2) b {
+        background: #9373d1;
+      }
+      .track {
+        height: 21px;
+        position: relative;
+        border-radius: 4px;
+        background: #f1f4f5;
+        display: flex;
+        align-items: center;
+      }
+      .bar {
+        height: 100%;
+        border-radius: 4px;
+        position: absolute;
+        min-width: 3px;
+        overflow: hidden;
+        color: #0b685d;
+        background: #a2dbcf;
+        font: 11px var(--mono);
+        border: 1px solid white;
+        letter-spacing: -0.25px;
+      }
+      .bar.tool {
+        background: #d9ccf2;
+        color: #59418e;
+      }
+      .bar.failed {
+        color: #ab3b29;
+        background: #f3bfb4;
+      }
+      .bar:hover,
+      .bar.selected {
+        background: #087c6d;
+        color: white;
+      }
+      .bar.tool:hover,
+      .bar.tool.selected {
+        background: #7954b9;
+        color: white;
+      }
+      .bar.failed:hover,
+      .bar.failed.selected {
+        background: #b94632;
+        color: white;
+      }
+      .bar.selected {
+        outline: 2px solid #47615d;
+        outline-offset: 1px;
+        z-index: 1;
+      }
+      .ticks {
+        display: flex;
+        justify-content: space-between;
+        color: #7c8b94;
+        font: 10.5px var(--mono);
+        margin-top: 7px;
+      }
+      .panes {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+      }
+      .panel {
+        min-width: 0;
+        border: 1px solid #dbe3e7;
+        border-radius: 10px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .panelHead {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 14px;
+        border-bottom: 1px solid #e7ecef;
+        background: #fafbfc;
+        min-height: 57px;
+        flex-wrap: wrap;
+      }
+      .panelHead h2 {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-right: auto;
+      }
+      .panelHead h2 svg {
+        color: var(--dim);
+      }
+      .panelHead .segment {
+        font-size: 11.5px;
+      }
+      .panelHead .segment button {
+        padding: 4px 8px;
+      }
+      .iconBtn {
+        width: 27px;
+        height: 27px;
+        color: var(--dim);
+        border-radius: 5px;
+      }
+      .iconBtn:hover {
+        background: #e8eef0;
+      }
+      .badge {
+        font-size: 11.5px;
+        color: #4c6371;
+        background: #eaf0f3;
+        padding: 3px 7px;
+        border-radius: 4px;
+        white-space: nowrap;
+      }
+      .note {
+        font-size: 12px;
+        color: #57707d;
+        line-height: 1.7;
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        padding: 11px 15px 0;
+      }
+      .note svg {
+        width: 14px;
+        height: 14px;
+        margin-top: 3px;
+      }
+      .infoHint {
+        display: inline-flex;
+        align-items: center;
+        color: var(--dim);
+        cursor: help;
+        position: relative;
+      }
+      .infoHint:hover::after,
+      .infoHint:focus-visible::after {
+        content: attr(aria-label);
+        position: absolute;
+        top: 22px;
+        left: -70px;
+        width: min(220px, 60vw);
+        border-radius: 6px;
+        padding: 8px 10px;
+        font-size: 12px;
+        font-weight: 400;
+        background: #243640;
+        color: white;
+        z-index: 1;
+      }
+      .body {
+        padding: 12px 16px 17px;
+        min-height: clamp(255px, 32vh, 395px);
+        max-height: 55vh;
+        overflow: auto;
+        flex: 1;
+      }
+      .json,
+      .plain {
+        font: 12.5px/1.92 var(--mono);
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+        tab-size: 2;
+        color: #374754;
+      }
+      .json details > div,
+      .json .inner {
+        padding-left: 17px;
+        margin-left: 4px;
+        border-left: 1px solid #e6ecee;
+      }
+      .json details > summary {
+        cursor: pointer;
+        list-style: none;
+        position: relative;
+        border-radius: 3px;
+      }
+      .json details > summary:hover {
+        background: #edf5f3;
+      }
+      .json summary::-webkit-details-marker {
+        display: none;
+      }
+      .json details > summary:before {
+        content: "";
+        border-right: 1.5px solid #6f818b;
+        border-bottom: 1.5px solid #6f818b;
+        position: absolute;
+        left: -11px;
+        top: 9px;
+        transform: rotate(-45deg);
+        width: 5px;
+        height: 5px;
+      }
+      .json details[open] > summary:before {
+        transform: rotate(45deg);
+      }
+      .json details[open] > summary .summaryPart {
+        display: none;
+      }
+      .json .summaryPart {
+        color: #758794;
+      }
+      .json .key {
+        color: #395377;
+      }
+      .json .str {
+        color: #087965;
+      }
+      .json .numVal {
+        color: #aa4f17;
+      }
+      .json .bool {
+        color: #8253ac;
+      }
+      .json .count {
+        font:
+          11px -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          sans-serif;
+        color: #83949d;
+      }
+      .json .inner {
+        padding-left: 18px;
+      }
+      .plain {
+        line-height: 1.7;
+        word-break: break-word;
+      }
+      .message {
+        padding: 8px 0 12px;
+        overflow-wrap: anywhere;
+      }
+      .message + .message {
+        border-top: 1px solid #ebeff1;
+        padding-top: 14px;
+      }
+      .role {
+        display: inline-block;
+        border-radius: 4px;
+        background: #f0f3f5;
+        padding: 2px 6px;
+        font-size: 11.5px;
+        color: #4c6371;
+        margin-bottom: 7px;
+      }
+      .role.assistant {
+        background: #e1f4ef;
+        color: var(--teal);
+      }
+      .role.tool {
+        background: #eee9fa;
+        color: var(--violet);
+      }
+      .message p {
+        font-size: 13px;
+        white-space: pre-wrap;
+        line-height: 1.8;
+      }
+      .message pre {
+        font: 12px/1.75 var(--mono);
+        padding: 10px 12px;
+        border-radius: 6px;
+        background: #f5f7f8;
+        white-space: pre-wrap;
+      }
+      .links {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 16px;
+      }
+      .links h2 {
+        font-weight: 550;
+        font-size: 13px;
+        margin-right: 4px;
+      }
+      .link {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        border: 1px solid var(--line);
+        background: white;
+        color: #455964;
+        border-radius: 6px;
+        font-size: 12px;
+        padding: 6px 10px;
+      }
+      .link strong {
+        color: var(--teal);
+        font-weight: 550;
+      }
+      .link:hover {
+        background: #f0f8f6;
+        border-color: #afd6d0;
+      }
+      .link svg {
+        width: 13px;
+        height: 13px;
+      }
+      .empty {
+        font-size: 13px;
+        color: var(--dim);
+        padding: 17px 5px;
+        line-height: 1.75;
+      }
+      .source {
+        margin-top: 17px;
+        display: flex;
+        gap: 7px;
+        align-items: center;
+        font-size: 11.5px;
+        color: #71818b;
+      }
+      .source svg {
+        width: 14px;
+        height: 14px;
+      }
+      .summaryPanes .body {
+        max-height: none;
+        min-height: 0;
+      }
+      .summaryPanes .panelHead {
+        min-height: 44px;
+        padding-block: 9px;
+      }
+      .summaryPanes .message {
+        padding: 3px 0;
+      }
+      .conversation {
+        grid-template-rows: auto repeat(var(--turn-count), auto);
+        row-gap: 0;
+      }
+      .conversation .panel {
+        display: grid;
+        grid-row: 1/-1;
+        grid-template-rows: subgrid;
+        align-items: stretch;
+      }
+      .conversation .body {
+        display: grid;
+        grid-row: 2/-1;
+        grid-template-rows: subgrid;
+        padding: 0 15px;
+      }
+      .exchange {
+        padding: 11px 0 13px;
+        min-width: 0;
+      }
+      .exchange + .exchange {
+        border-top: 1px solid #e7ecef;
+      }
+      .exchange p {
+        font-size: 13px;
+        line-height: 1.7;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .exchange button {
+        display: flex;
+        color: var(--teal);
+        font-size: 12px;
+        margin-bottom: 5px;
+        font-weight: 550;
+      }
+      .exchange button:hover {
+        text-decoration: underline;
+      }
+      .exchange button svg {
+        width: 12px;
+        height: 12px;
+      }
+      .breakdown {
+        margin-top: 20px;
+      }
+      .breakdownHeader {
+        display: flex;
+        align-items: center;
+        gap: 8px 13px;
+        flex-wrap: wrap;
+        margin-bottom: 11px;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .breakdownHeader h2 {
+        color: var(--ink);
+      }
+      .breakdownHeader .expandIO {
+        margin-left: auto;
+        color: var(--teal);
+        font-weight: 550;
+      }
+      .breakdownHeader .expandIO:hover {
+        text-decoration: underline;
+      }
+      .breakdownHeader .failures {
+        color: #b34432;
+      }
+      .breakdownList {
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        overflow: hidden;
+      }
+      .detailRow {
+        width: 100%;
+        display: grid;
+        grid-template-columns: minmax(140px, 1.45fr) minmax(105px, 1fr) 65px 83px 83px 84px 17px;
+        align-items: center;
+        gap: 10px;
+        padding: 11px 13px;
+        text-align: right;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      .detailRow + .detailRow,
+      .inlineIO + .detailRow {
+        border-top: 1px solid #e9edef;
+      }
+      .detailRow:first-child {
+        background: #f7f9fa;
+        color: var(--dim);
+        padding-block: 8px;
+      }
+      .detailRow span:first-child {
+        text-align: left;
+      }
+      button.detailRow:hover {
+        background: #f1faf8;
+      }
+      button.detailRow:focus-visible {
+        outline-offset: -2px;
+      }
+      .detailName {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+        font-size: 13px;
+        font-weight: 510;
+      }
+      .detailName .title {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .detailName.nested {
+        padding-left: 18px;
+      }
+      .childLabel {
+        font-size: 11px;
+        color: var(--dim);
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .childLabel .dot {
+        background: #d76550;
+      }
+      .detailRow > svg {
+        color: #84959f;
+        width: 14px;
+      }
+      .miniTrack {
+        display: block;
+        height: 7px;
+        position: relative;
+        background: #eef2f4;
+        border-radius: 4px;
+      }
+      .miniTrack i {
+        position: absolute;
+        background: #57ad9f;
+        height: 100%;
+        min-width: 2px;
+        border-radius: 4px;
+      }
+      .miniTrack i.tool {
+        background: #a88cdb;
+      }
+      .miniTrack i.failed {
+        background: #df8777;
+      }
+      .detailSub {
+        text-align: left;
+      }
+      .inlineIO {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        background: #fafcfd;
+        padding: 12px 15px;
+        gap: 16px;
+        border-top: 1px solid #edf1f3;
+      }
+      .inlineIO > div {
+        min-width: 0;
+        max-height: 300px;
+        overflow: auto;
+      }
+      .inlineIO h3 {
+        margin: 0 0 5px;
+        font-size: 12px;
+        color: var(--dim);
+        font-weight: 550;
+      }
+      @media (max-width: 1080px) {
+        .detailRow {
+          grid-template-columns: minmax(135px, 1fr) 60px 68px 68px 70px 12px;
+          gap: 6px;
+          padding-inline: 9px;
+        }
+        .detailSub {
+          display: none;
+        }
+      }
+      @media (min-width: 761px) and (max-width: 1080px) {
+        .panes.conversation {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      @media (max-width: 760px) {
+        .conversation,
+        .inlineIO {
+          grid-template-columns: minmax(0, 1fr);
+          grid-template-rows: auto;
+          row-gap: 12px;
+        }
+        .conversation .panel,
+        .conversation .body {
+          display: block;
+          grid-row: auto;
+        }
+        .branchSelect {
+          padding-block: 11px;
+        }
+      }
+      @media (max-width: 540px) {
+        .detailRow {
+          grid-template-columns: minmax(0, 1fr) 60px 14px;
+        }
+        .detailUsage {
+          display: none;
+        }
+        .breakdownHeader {
+          gap: 7px;
+        }
+        .breakdownHeader .expandIO {
+          margin-left: 0;
+        }
+      }
+      #notice {
+        position: fixed;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #20343b;
+        color: white;
+        padding: 9px 16px;
+        border-radius: 7px;
+        font-size: 13px;
+        z-index: 3;
+      }
+      #drawer,
+      #shade {
+        display: none;
+      }
+      @media (max-width: 1080px) {
+        :root {
+          --side: 280px;
+        }
+        .panes {
+          grid-template-columns: 1fr;
+        }
+        .body {
+          min-height: 0;
+          max-height: none;
+        }
+        .headline .segment {
+          margin-left: 0;
+        }
+        .metrics {
+          gap: 13px;
+        }
+        .panelHead {
+          min-height: 0;
+        }
+        .row {
+          padding-right: 5px;
+        }
+        .row.nested {
+          padding-left: 60px;
+        }
+        .row.nested:after {
+          left: 50px;
+        }
+        .top {
+          padding: 0 16px;
+        }
+      }
+      @media (max-width: 760px) {
+        .top {
+          gap: 10px;
+          height: 54px;
+          padding: 0 13px;
+        }
+        .brand {
+          font-size: 16px;
+        }
+        .top .path {
+          display: none;
+        }
+        .layout {
+          height: calc(100dvh - 54px);
+          display: block;
+        }
+        #content {
+          height: 100%;
+          padding: 16px;
+        }
+        .metrics {
+          gap: 7px 15px;
+        }
+        .headline {
+          margin-top: 14px;
+        }
+        .headline .segment {
+          margin-left: auto;
+        }
+        .timeLabel {
+          gap: 10px;
+        }
+        h1 {
+          font-size: 19px;
+        }
+        .row {
+          padding-top: 10px;
+          padding-bottom: 10px;
+        }
+        .segment button {
+          padding: 5px 8px;
+        }
+        .panelHead {
+          padding: 10px;
+        }
+        aside {
+          display: none;
+          position: fixed;
+          left: 0;
+          top: 54px;
+          bottom: 0;
+          width: min(330px, 88vw);
+          z-index: 3;
+        }
+        #drawer {
+          display: inline-flex;
+        }
+        .opened aside,
+        .opened #shade {
+          display: block;
+        }
+        #shade {
+          position: fixed;
+          inset: 54px 0 0;
+          background: #22384644;
+          z-index: 2;
+        }
+        .example {
+          font-size: 11px;
+        }
+        .timeLabel strong {
+          flex: 1 0 100%;
+        }
+        .json,
+        .plain {
+          font-size: 12px;
+        }
+        .links {
+          align-items: flex-start;
+        }
+        .links h2 {
+          flex-basis: 100%;
+        }
+      }
+      @media (max-width: 520px) {
+        .headline .segment {
+          margin: 3px 0 0;
+          flex: 1 0 100%;
+        }
+        .headline .segment button {
+          flex: 1;
+        }
+        .panelHead .segment button {
+          font-size: 11px;
+          padding: 4px 6px;
+        }
+        .panelHead {
+          gap: 5px;
+        }
+        .source {
+          align-items: flex-start;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <button id="drawer" aria-label="展开调用树"></button>
+      <div class="brand">
+        <span class="logo"
+          ><svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 7v9q0 3 3 3h6M6 10h9" />
+            <circle cx="6" cy="5" r="2" />
+            <circle cx="17" cy="10" r="2" />
+            <circle cx="17" cy="19" r="2" /></svg></span
+        >Agent Trace
+      </div>
+      <div class="path">本地工作区 <span>/</span> <strong>recruiting-api</strong></div>
+      <div class="example">交互原型 · 模拟数据</div>
+    </header>
+    <div class="layout">
+      <aside>
+        <div class="asideTitle">
+          <h2>会话与轮次</h2>
+          <button class="muted small" id="fold">全部折叠</button>
+        </div>
+        <label class="search"
+          ><span id="lens"></span
+          ><input
+            id="filter"
+            type="search"
+            placeholder="搜索会话、模型或工具"
+            aria-label="搜索会话、模型或工具"
+        /></label>
+        <nav id="tree" aria-label="调用树"></nav>
+      </aside>
+      <div id="shade"></div>
+      <main id="content"></main>
+    </div>
+    <div id="notice" role="status" hidden></div>
+    <script>
+      "use strict";
+      const $ = (s) => document.querySelector(s);
+      const glyph = {
+        model:
+          '<rect x="4" y="7" width="16" height="13" rx="4"/><path d="M12 7V4M2 12v3m20-3v3M9 12v2m6-2v2m-5 3h4"/><circle cx="12" cy="3" r="1.3"/>',
+        tool: '<path d="M7 7 2 12l5 5m10-10 5 5-5 5M14 4l-4 16"/>',
+        terminal:
+          '<rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/>',
+        session:
+          '<path d="M5 3h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H8l-5 3V6a3 3 0 0 1 2-3ZM8 8h5M8 11h3"/><path d="M21 9v12l-5-3h-5"/>',
+        turn: '<path d="M4 7h16l-4-4M20 17H4l4 4"/>',
+        next: '<path d="m9 6 6 6-6 6"/>',
+        arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
+        info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4"/>',
+        time: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+        copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h1"/>',
+        db: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>',
+        menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+        lens: '<circle cx="10" cy="10" r="6.7"/><path d="m15 15 6 6"/>',
+      };
+      const icon = (k) => '<svg aria-hidden="true" viewBox="0 0 24 24">' + glyph[k] + "</svg>";
+      const esc = (value) =>
+        String(value).replace(
+          /[&<>"']/g,
+          (s) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[s],
+        );
+      const fmt = (n) => n.toLocaleString("en-US");
+      const sec = (t) => (t < 1 ? Math.round(t * 1000) + " ms" : Number(t.toFixed(2)) + " s");
+      const toolDef = {
+        type: "function",
+        name: "exec_command",
+        description: "在工作目录中执行命令",
+        parameters: {
+          type: "object",
+          properties: { cmd: { type: "string" }, workdir: { type: "string" } },
+          required: ["cmd", "workdir"],
+          additionalProperties: false,
+        },
+        strict: true,
+      };
+      const user = (t) => ({ role: "user", content: [{ type: "input_text", text: t }] });
+      const msg = (t) => ({
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: t }],
+      });
+      const call = (id, args) => ({
+        type: "function_call",
+        name: "exec_command",
+        call_id: id,
+        arguments: JSON.stringify(args),
+      });
+      const result = (id, t) => ({ type: "function_call_output", call_id: id, output: t });
+      const request = (input, prev, tools) => ({
+        type: "response.create",
+        model: "gpt-example",
+        stream: true,
+        ...(prev ? { previous_response_id: prev } : tools.length ? { tools } : {}),
+        input,
+        tool_choice: "auto",
+        parallel_tool_calls: true,
+        reasoning: { effort: "medium" },
+        store: false,
+      });
+      const prepared = (input, tools) => ({
+        base_instructions: "请依据仓库中的代码和测试结果回答问题。",
+        input,
+        tools,
+        parallel_tool_calls: true,
+      });
+      // Summarize each captured body independently. Never copy definitions into a delta.
+      function toolSummary(body, complete = true) {
+        if (!complete || !Array.isArray(body?.input)) return "工具定义未知";
+        const lists = body.input.filter((x) => x?.type === "additional_tools").map((x) => x.tools);
+        if (Object.hasOwn(body, "tools")) lists.unshift(body.tools);
+        if (!lists.length) return body.previous_response_id ? "本次未携带工具定义" : "未携带工具定义";
+        const namespaces = new Set(), definitions = new Set();
+        function collect(tools, scope = "") {
+          if (!Array.isArray(tools)) return false;
+          for (const tool of tools) {
+            if (!tool?.type) return false;
+            if (tool.type === "namespace") {
+              if (!tool.name) return false;
+              const name = scope + tool.name;
+              namespaces.add(name);
+              if (!collect(tool.tools, name + ".")) return false;
+            } else {
+              if (["custom", "function"].includes(tool.type) && !tool.name) return false;
+              definitions.add([scope, tool.type, tool.name].join("/"));
+            }
+          }
+          return true;
+        }
+        if (!lists.every((list) => collect(list))) return "工具定义未知";
+        const prefix = namespaces.size ? namespaces.size + " 个命名空间，" : "";
+        return prefix + (definitions.size ? definitions.size + " 个工具定义" : "工具定义列表为空");
+      }
+      function model(
+        id,
+        index,
+        start,
+        duration,
+        input,
+        output,
+        history,
+        prev,
+        tin,
+        tout,
+        links = [],
+        tools = [toolDef],
+      ) {
+        const usage = {
+          input_tokens: tin,
+          cached_input_tokens: Math.floor(tin / 512) * 384,
+          output_tokens: tout,
+          total_tokens: tin + tout,
+        };
+        return {
+          id,
+          index,
+          kind: "model",
+          name: "gpt-example",
+          start,
+          duration,
+          usage,
+          send: request(input, prev, tools),
+          prep: prepared(history, tools),
+          out: {
+            response_id: "resp_" + id,
+            upstream_request_id: "req_" + id,
+            token_usage: usage,
+            output_items: output,
+          },
+          links,
+        };
+      }
+      const tool = (id, name, start, duration, send, out, links, options = {}) => ({
+        id,
+        name,
+        kind: "tool",
+        toolStatus: "completed",
+        start,
+        duration,
+        send,
+        out,
+        links,
+        ...options,
+      });
+      const q1 = user("概括一下候选人搜索的默认排序规则。");
+      const ans1 = msg("搜索结果优先按匹配分数降序排列。同分时使用更新时间排序。");
+      const q2 = user("同分时的顺序不稳定，帮我定位原因并运行相关测试。");
+      const args1 = { cmd: "cat src/search/sort.ts", workdir: "recruiting-api" };
+      const args2 = { cmd: "npm test -- search.sort", workdir: "recruiting-api" };
+      const f1 = call("call_read", args1),
+        f2 = call("call_test", args2);
+      const r1 = result("call_read", "return b.score - a.score || b.updatedAt - a.updatedAt;");
+      const r2 = result(
+        "call_test",
+        "FAIL  search.sort.test.ts\n当候选人分数和更新时间都相同时，排序应保持一致。\n预期 [A, B]，实际 [B, A]。",
+      );
+      const ans2 = msg(
+        "测试复现了问题。分数和更新时间相同的情况下，比较器返回 0，结果取决于初始顺序。建议增加候选人 ID 作为最后一个排序条件。",
+      );
+      const q3 = user("给出最小修改建议。");
+      const q4 = user("确认必填字段，并校验导入样例。");
+      const extraTools = {
+        type: "additional_tools",
+        role: "developer",
+        tools: [
+          ["runtime", "exec", "exec_command", "write_stdin", "read_file", "list_files"],
+          ["schema", "read_schema"],
+          ["import", "preview", "validate", "map_fields", "normalize", "dedupe", "report"],
+          ["records", "find", "count"],
+        ].map(([name, ...names]) => ({
+          type: "namespace",
+          name,
+          tools: names.map((id) => ({ type: id === "exec" ? "custom" : "function", name: id })),
+        })),
+      };
+      const checkCode = [
+        'const schema = await tools.read_schema({ table: "applicants" })',
+        'const job = await tools.exec_command({ cmd: "npm run validate-import" })',
+        'const result = await tools.write_stdin({ session_id: job.session_id, chars: "" })',
+        'return { schema, result }',
+      ].join("\n");
+      const checkCall = { type: "custom_tool_call", name: "exec", call_id: "cell_1", input: checkCode };
+      const checkResult = {
+        type: "custom_tool_call_output",
+        call_id: "cell_1",
+        output: "必填字段为姓名和邮箱。样例第 2 行缺少邮箱，校验退出码为 1。",
+      };
+      const hist = [q1, ans1, q2];
+      const sessions = [
+        {
+          id: "s1",
+          name: "候选人搜索排序",
+          agent: "Codex",
+          turns: [
+            {
+              id: "t1",
+              prompt: q1,
+              label: "梳理排序规则",
+              time: "14:02:17",
+              dur: 2.4,
+              nodes: [model("a0", 1, 0, 2.4, [q1], [ans1], [q1], null, 819, 73)],
+            },
+            {
+              id: "t2",
+              prompt: q2,
+              label: "定位同分排序问题",
+              time: "14:06:38",
+              dur: 9.8,
+              nodes: [
+                model("a1", 1, 0, 2.1, hist, [f1], hist, null, 2048, 81, [["触发工具", "read"]]),
+                tool(
+                  "read",
+                  "exec_command",
+                  2.1,
+                  0.65,
+                  args1,
+                  { exit_code: 0, stdout: r1.output },
+                  [
+                    ["触发请求", "a1"],
+                    ["结果回传", "a2"],
+                  ],
+                ),
+                model("a2", 2, 2.75, 2.46, [r1], [f2], [...hist, f1, r1], "resp_a1", 2640, 124, [
+                  ["上一请求", "a1"],
+                  ["输入来自", "read"],
+                  ["触发工具", "test"],
+                ]),
+                tool(
+                  "test",
+                  "exec_command",
+                  5.21,
+                  1.84,
+                  args2,
+                  { exit_code: 1, stdout: r2.output },
+                  [
+                    ["触发请求", "a2"],
+                    ["结果回传", "a3"],
+                  ],
+                ),
+                model(
+                  "a3",
+                  3,
+                  7.05,
+                  2.75,
+                  [r2],
+                  [ans2],
+                  [...hist, f1, r1, f2, r2],
+                  "resp_a2",
+                  3013,
+                  152,
+                  [
+                    ["上一请求", "a2"],
+                    ["输入来自", "test"],
+                  ],
+                ),
+              ],
+            },
+            {
+              id: "t3",
+              prompt: q3,
+              label: "给出最小修改建议",
+              time: "14:09:12",
+              dur: 1.8,
+              nodes: [
+                model(
+                  "a4",
+                  1,
+                  0,
+                  1.8,
+                  [q3],
+                  [
+                    msg(
+                      "在现有比较器末尾追加 || a.id.localeCompare(b.id)，然后再运行同分排序测试。",
+                    ),
+                  ],
+                  [...hist, f1, r1, f2, r2, ans2, q3],
+                  "resp_a3",
+                  3690,
+                  94,
+                  [["上一请求", "a3"]],
+                ),
+              ],
+            },
+          ],
+        },
+        {
+          id: "s2",
+          name: "核对导入字段",
+          agent: "Codex",
+          turns: [
+            {
+              id: "t4",
+              prompt: q4,
+              label: "读取字段定义并校验样例",
+              time: "11:08:56",
+              dur: 4,
+              nodes: [
+                model(
+                  "b1",
+                  1,
+                  0,
+                  1.5,
+                  [extraTools, q4],
+                  [checkCall],
+                  [extraTools, q4],
+                  null,
+                  1192,
+                  84,
+                  [["触发工具", "cell"]],
+                  [],
+                ),
+                tool(
+                  "cell",
+                  "exec",
+                  1.5,
+                  1.1,
+                  { code: checkCode },
+                  { output: checkResult.output },
+                  [
+                    ["触发请求", "b1"],
+                    ["内部调用", "child"],
+                    ["启动校验", "check"],
+                    ["读取结果", "poll"],
+                    ["结果回传", "b2"],
+                  ],
+                ),
+                tool(
+                  "child",
+                  "read_schema",
+                  1.55,
+                  0.2,
+                  { table: "applicants" },
+                  { required: ["name", "email"] },
+                  [["所属调用", "cell"]],
+                  { nested: true },
+                ),
+                tool(
+                  "check", "exec_command", 1.78, 0.12,
+                  { cmd: "npm run validate-import" },
+                  { session_id: 42, output: "正在校验导入样例" },
+                  [["所属调用", "cell"], ["最终结果", "poll"]],
+                  { nested: true },
+                ),
+                tool(
+                  "poll", "write_stdin", 1.91, 0.59,
+                  { session_id: 42, chars: "" },
+                  { exit_code: 1, output: "第 2 行缺少邮箱" },
+                  [["所属调用", "cell"], ["原命令", "check"]],
+                  { nested: true, pollFor: "check" },
+                ),
+                model(
+                  "b2",
+                  2,
+                  2.6,
+                  1.4,
+                  [checkResult],
+                  [msg("姓名和邮箱都是必填字段。样例第 2 行缺少邮箱，补齐后再导入。")],
+                  [extraTools, q4, checkCall, checkResult],
+                  "resp_b1",
+                  1404,
+                  45,
+                  [["输入来自", "cell"]],
+                  [],
+                ),
+              ],
+            },
+          ],
+        },
+        {
+          id: "s3",
+          name: "检查职位同步",
+          agent: "OTLP",
+          turns: [
+            {
+              id: "t5",
+              label: "确认同步状态",
+              time: "09:45:20",
+              dur: 1.2,
+              nodes: [
+                {
+                  id: "c1",
+                  index: 1,
+                  kind: "model",
+                  name: "demo-model",
+                  start: 0,
+                  duration: 1.2,
+                  usage: { input_tokens: 1280, output_tokens: 82 },
+                  send: null,
+                  out: null,
+                  links: [],
+                  metadata: true,
+                },
+              ],
+            },
+          ],
+        },
+      ];
+
+      // pollFor represents a verified terminal-operation link, not a session ID guess.
+      const toolStates = { completed: "已完成", failed: "失败", running: "运行中", cancelled: "已取消" };
+      function resolveTools(nodes) {
+        const finalPolls = new Map();
+        for (const n of nodes) {
+          if (n.pollFor && n.toolStatus === "completed" && Number.isInteger(n.out?.exit_code))
+            finalPolls.set(n.pollFor, n);
+        }
+        for (const n of nodes) {
+          if (n.kind !== "tool") continue;
+          n.failed = n.toolStatus === "failed";
+          n.commandFailed = false;
+          n.status = n.failed ? "工具调用失败" : toolStates[n.toolStatus] || "状态未知";
+          if (n.name !== "exec_command" || n.toolStatus !== "completed") continue;
+          const poll = finalPolls.get(n.id);
+          n.exitCode = n.terminalExitCode ?? n.out?.exit_code ?? poll?.out.exit_code;
+          if (Number.isInteger(n.exitCode) || n.terminalStatus === "failed") {
+            n.failed = n.commandFailed = n.exitCode !== 0;
+            n.status = n.failed ? "命令失败" : "命令成功";
+          } else {
+            n.status = n.terminalStatus === "running" ? "运行中" : "命令结果未知";
+          }
+          n.resultNote = poll
+            ? "首次调用返回会话标识，最终退出码来自关联的 write_stdin。"
+            : n.failed ? "工具调用已完成，终端记录显示命令失败。" : "";
+        }
+      }
+
+      // Only model attempts own usage. Tool results can be repeated in later inputs.
+      const byId = new Map();
+      const isGroup = (n) => n.kind === "session" || n.kind === "turn";
+      function totals(nodes) {
+        const models = nodes.filter((n) => n.kind === "model");
+        const sum = (key) =>
+          models.length && models.every((m) => Number.isFinite(m.usage?.[key]))
+            ? models.reduce((v, m) => v + m.usage[key], 0)
+            : null;
+        return {
+          models: models.length,
+          tools: nodes.filter((n) => n.kind === "tool").length,
+          failures: nodes.filter((n) => n.failed).length,
+          commandFailures: nodes.filter((n) => n.commandFailed).length,
+          usage: {
+            input_tokens: sum("input_tokens"),
+            output_tokens: sum("output_tokens"),
+            cached_input_tokens: sum("cached_input_tokens"),
+          },
+        };
+      }
+      function cacheRate(usage) {
+        if (!(usage?.input_tokens > 0) || !Number.isFinite(usage.cached_input_tokens)) return "—";
+        const percentage = (usage.cached_input_tokens / usage.input_tokens) * 100;
+        return +percentage.toFixed(2) + "%";
+      }
+      for (const s of sessions) {
+        resolveTools(s.turns.flatMap((t) => t.nodes));
+        const rounds = s.turns.map((t, i) => {
+          for (const n of t.nodes) byId.set(n.id, { s, t, n });
+          // The turn's own user message is distinct from the history replayed by the model.
+          const last = t.nodes.findLast((n) => n.kind === "model");
+          const answer = last?.out?.output_items?.filter((item) => item.role === "assistant");
+          const turn = {
+            id: t.id,
+            kind: "turn",
+            name: t.label,
+            index: i + 1,
+            duration: t.dur,
+            ...totals(t.nodes),
+            send: t.prompt || null,
+            out: answer?.length ? answer : null,
+            metadata: !t.prompt && !answer?.length,
+          };
+          byId.set(t.id, { s, t, n: turn });
+          return turn;
+        });
+        const session = {
+          id: s.id,
+          kind: "session",
+          name: s.name,
+          rounds,
+          duration: rounds.reduce((acc, t) => acc + t.duration, 0),
+          ...totals(s.turns.flatMap((t) => t.nodes)),
+          send: rounds.some((t) => t.send)
+            ? rounds.map((t) => ({ turn: t.index, input: t.send }))
+            : null,
+          out: rounds.some((t) => t.out)
+            ? rounds.map((t) => ({ turn: t.index, output: t.out }))
+            : null,
+          metadata: rounds.every((t) => t.metadata),
+        };
+        byId.set(s.id, { s, n: session });
+      }
+      let selected = "a2",
+        mode = "json",
+        groupMode = "md",
+        source = "send",
+        showIO = false;
+      let expanded = new Set(["s1", "t2", "s2", "s3"]);
+      const allBranches = () =>
+        new Set(sessions.flatMap((s) => [s.id, ...s.turns.map((t) => t.id)]));
+      const viewMode = (n) => (isGroup(n) ? groupMode : mode);
+      const name = (n) => (n.kind === "model" ? n.name + " #" + n.index : n.name);
+      const typeNames = { model: "模型调用", tool: "工具调用", session: "会话", turn: "轮次" };
+      function showType(n) {
+        let glyph = n.kind;
+        if (n.kind === "tool") {
+          if (n.name === "exec_command" || n.name === "write_stdin") glyph = "terminal";
+          if (n.name === "read_schema") glyph = "db";
+        }
+        const cls = isGroup(n) ? n.kind + "Icon" : n.kind;
+        return `<span class="typeIcon ${cls}" title="${typeNames[n.kind]}">${icon(glyph)}</span>`;
+      }
+      const chevron = (open) => `<span class="chev ${open ? "down" : ""}">${icon("next")}</span>`;
+      const matches = (text, q) => text.toLowerCase().includes(q);
+      function branch(id, open, caption, tail) {
+        const { n } = byId.get(id);
+        const active = id === selected;
+        return `<div class="${n.kind}${active ? " active" : ""}">
+          <button class="toggle" data-expand="${id}" aria-expanded="${open}" aria-label="${open ? "折叠" : "展开"}${esc(n.name)}">${chevron(open)}</button>
+          <button class="branchSelect" data-select="${id}" aria-current="${active}">${caption}<span class="ellipsis">${esc(n.name)}</span>${tail}</button>
+        </div>`;
+      }
+      function renderTree() {
+        const q = $("#filter").value.trim().toLowerCase();
+        $("#fold").textContent =
+          q || sessions.some((s) => expanded.has(s.id)) ? "全部折叠" : "全部展开";
+        let html = "";
+        for (const s of sessions) {
+          const all = matches(s.name + " " + s.agent, q),
+            opened = !!q || expanded.has(s.id);
+          let turns = "";
+          s.turns.forEach((t, i) => {
+            const nodes =
+              all || matches(t.label, q)
+                ? t.nodes
+                : t.nodes.filter((n) => matches(name(n) + " " + (n.status || ""), q));
+            if (!nodes.length) return;
+            const open = !!q || expanded.has(t.id);
+            turns += branch(
+              t.id,
+              open,
+              `<span class="num">${String(i + 1).padStart(2, "0")}</span>`,
+              `<span class="duration">${sec(t.dur)}</span>`,
+            );
+            if (open)
+              turns +=
+                "<div>" +
+                nodes
+                  .map(
+                    (
+                      n,
+                    ) => `<button data-select="${n.id}" aria-current="${n.id === selected}" class="row ${n.kind}${n.nested ? " nested" : ""}${n.id === selected ? " active" : ""}">
+              ${showType(n)}<span class="ellipsis">${esc(n.name)}</span>
+              ${n.index ? '<span class="hint">#' + n.index + "</span>" : ""}
+              ${n.failed ? `<span class="dot error" title="${n.status || "失败"}"></span>` : ""}
+              <span class="duration ${n.failed ? "error" : ""}">${sec(n.duration)}</span>
+            </button>`,
+                  )
+                  .join("") +
+                "</div>";
+          });
+          if (turns)
+            html +=
+              '<section class="group">' +
+              branch(
+                s.id,
+                opened,
+                showType(byId.get(s.id).n),
+                '<span class="tag">' + esc(s.agent) + "</span>",
+              ) +
+              (opened ? turns : "") +
+              "</section>";
+        }
+        $("#tree").innerHTML = html
+          ? '<div class="sectionLabel">' + (q ? "搜索结果" : "今天") + "</div>" + html
+          : '<p class="empty">没有匹配的记录</p>';
+      }
+      function segment(key, value, options) {
+        return (
+          '<div class="segment">' +
+          options
+            .map(
+              ([v, label]) =>
+                "<button data-" +
+                key +
+                '="' +
+                v +
+                '" aria-pressed="' +
+                (value === v) +
+                '">' +
+                label +
+                "</button>",
+            )
+            .join("") +
+          "</div>"
+        );
+      }
+      function jsonBlock(v, key = "", comma = "", root = false) {
+        const prefix = key ? '<span class="key">' + esc(JSON.stringify(key)) + "</span>: " : "";
+        if (typeof v !== "object" || v === null) {
+          return (
+            "<div>" +
+            prefix +
+            '<span class="' +
+            ({ string: "str", number: "numVal" }[typeof v] || "bool") +
+            '">' +
+            esc(JSON.stringify(v)) +
+            "</span>" +
+            comma +
+            "</div>"
+          );
+        }
+        const list = Array.isArray(v),
+          start = list ? "[" : "{",
+          end = list ? "]" : "}",
+          entries = Object.entries(v);
+        if (!entries.length) return "<div>" + prefix + start + end + comma + "</div>";
+        const inside = entries
+          .map(([k, o], i) => jsonBlock(o, list ? "" : k, i === entries.length - 1 ? "" : ","))
+          .join("");
+        if (root) return start + '<div class="inner">' + inside + "</div>" + end;
+        return (
+          "<details><summary>" +
+          prefix +
+          start +
+          '<span class="summaryPart">…' +
+          end +
+          comma +
+          ' <span class="count">' +
+          entries.length +
+          (list ? " 项" : " 个字段") +
+          "</span></span></summary><div>" +
+          inside +
+          "</div>" +
+          end +
+          comma +
+          "</details>"
+        );
+      }
+      function roleBox(role, label, body, asCode = false) {
+        const tag = asCode ? "pre" : "p";
+        return (
+          '<section class="message"><span class="role ' +
+          role +
+          '">' +
+          esc(label) +
+          "</span><" +
+          tag +
+          ">" +
+          esc(body) +
+          "</" +
+          tag +
+          "></section>"
+        );
+      }
+      function definitionBlock(list) {
+        if (!Array.isArray(list) || !list.length) return "";
+        const names = list.map((t) =>
+          t?.type === "namespace" && Array.isArray(t.tools)
+            ? t.name + " · " + t.tools.map((x) => x?.name || x?.type).join(", ")
+            : t?.name || t?.type,
+        );
+        return roleBox("tool", "工具定义", names.join("\n"), true);
+      }
+      function readable(o, side, n) {
+        if (n.kind === "tool")
+          return roleBox(
+            "tool",
+            side === "in" ? "工具参数" : "执行结果",
+            o.cmd || o.code || o.stdout || o.output || JSON.stringify(o, null, 2),
+            true,
+          );
+        const items = o.input || o.output_items || [];
+        let content = o.base_instructions ? roleBox("system", "系统指令", o.base_instructions) : "";
+        if (side === "in") content += definitionBlock(o.tools);
+        for (const item of items) {
+          if (item.type === "additional_tools") {
+            content += definitionBlock(item.tools);
+          } else if (item.role)
+            content += roleBox(
+              item.role,
+              item.role === "assistant" ? "助手" : "用户",
+              item.content.map((part) => part.text).join("\n"),
+            );
+          else if (item.output !== undefined)
+            content += roleBox("tool", "工具结果 · " + item.call_id, item.output, true);
+          else
+            content += roleBox(
+              "assistant",
+              "助手调用 · " + item.name,
+              item.input || JSON.stringify(JSON.parse(item.arguments), null, 2),
+              true,
+            );
+        }
+        return content;
+      }
+
+      function exchangeText(message) {
+        if (!message) return "未采集正文";
+        const items = Array.isArray(message) ? message : [message];
+        return items.flatMap((item) => item.content.map((part) => part.text)).join("\n");
+      }
+      function panelValue(n, side) {
+        if (side === "out") return n.out;
+        return n.kind === "model" && source === "prep" ? n.prep : n.send;
+      }
+      function renderValue(value, side, n, format) {
+        if (value == null) return '<div class="empty">未采集正文</div>';
+        if (format === "json")
+          return '<div class="json">' + jsonBlock(value, "", "", true) + "</div>";
+        if (format === "plain")
+          return '<pre class="plain">' + esc(JSON.stringify(value)) + "</pre>";
+        if (n.kind === "session")
+          return n.rounds
+            .map(
+              (turn) => `<section class="exchange">
+          <button data-select="${turn.id}">第 ${turn.index} 轮 · ${side === "in" ? "用户" : "助手"}${icon("next")}</button>
+          <p>${esc(exchangeText(side === "in" ? turn.send : turn.out))}</p></section>`,
+            )
+            .join("");
+        if (n.kind === "turn")
+          return roleBox(
+            side === "in" ? "user" : "assistant",
+            side === "in" ? "用户" : "助手",
+            exchangeText(value),
+          );
+        return readable(value, side, n);
+      }
+      function panel(side, n) {
+        const isIn = side === "in",
+          isModel = n.kind === "model";
+        const value = panelValue(n, side);
+        const label =
+          { session: "会话", turn: "本轮", model: "模型", tool: "工具" }[n.kind] +
+          (isIn ? "输入" : "输出");
+        let note = "",
+          controls = "",
+          hint = "";
+        if (n.metadata) {
+          controls = '<span class="badge">仅元数据</span>';
+          note = "该来源只上报了调用元数据。";
+        } else if (isModel && isIn) {
+          controls = segment("source", source, [
+            ["send", "本次输入"],
+            ["prep", "历史输入"],
+          ]);
+          if (!value) note = source === "prep" ? "未采集历史输入。" : "未采集本次输入。";
+          else {
+            const scope = source === "prep" ? "发送前上下文" : value.previous_response_id ? "增量请求" : "本次请求";
+            const count = Array.isArray(value.input) ? ` · ${value.input.length} 项输入` : "";
+            note = `${scope}${count} · ${toolSummary(value, n.capture?.[source] !== "partial")}`;
+          }
+        } else if (isModel) {
+          hint = `<span class="infoHint" tabindex="0" role="img" aria-label="包含 Codex 保存的输出项和用量，未采集逐帧响应。">${icon("info")}</span>`;
+        } else if (n.kind === "tool") {
+          controls = '<span class="badge">' + (isIn ? "实际参数" : "运行结果") + "</span>";
+          if (!isIn) note = n.resultNote || (n.pollFor && Number.isInteger(n.out?.exit_code)
+            ? "退出码属于原命令，本次读取不重复计入命令失败。" : "");
+        }
+        return `<section class="panel"><div class="panelHead">
+          <h2>${label}${hint}</h2>${controls}
+          ${value != null ? `<button class="iconBtn" title="复制${label}" aria-label="复制${label}" data-copy="${side}">${icon("copy")}</button>` : ""}
+          </div>${note ? `<div class="note">${icon("info")}<span>${note}</span></div>` : ""}
+          <div class="body" id="${side}Body">${renderValue(value, side, n, viewMode(n))}</div></section>`;
+      }
+      function timeline(t, n) {
+        let bars = "";
+        for (const m of t.nodes) {
+          if (m.nested) continue;
+          const label = name(m) + " · " + sec(m.duration) + (m.status ? " · " + m.status : "");
+          bars +=
+            '<button title="' +
+            label +
+            '" aria-label="' +
+            label +
+            '" class="bar ' +
+            m.kind +
+            (m.id === n.id ? " selected" : "") +
+            (m.failed ? " failed" : "") +
+            '" data-select="' +
+            m.id +
+            '" style="left:' +
+            (m.start / t.dur) * 100 +
+            "%;width:" +
+            (m.duration / t.dur) * 100 +
+            '%">' +
+            (m.duration / t.dur > 0.13 ? sec(m.duration) : "") +
+            "</button>";
+        }
+        return (
+          '<section class="timeline"><div class="timeLabel"><strong>本轮耗时　' +
+          sec(t.dur) +
+          '</strong><span class="legend"><b></b>模型</span><span class="legend"><b></b>工具</span>' +
+          (t.nodes.some((x) => x.failed && !x.nested)
+            ? '<span class="legend"><b style="background:#dc806c"></b>失败</span>'
+            : "") +
+          '</div><div class="track">' +
+          bars +
+          '</div><div class="ticks">' +
+          [0, 1, 2, 3, 4]
+            .map((i) => "<span>" + Number(((t.dur * i) / 4).toFixed(2)) + " s</span>")
+            .join("") +
+          "</div></section>"
+        );
+      }
+
+      function metrics(n) {
+        const result = [
+          [
+            n.kind === "session" ? "累计耗时" : "耗时",
+            sec(n.duration),
+            n.kind === "session" ? "各轮耗时之和，不含轮次间等待时间" : "",
+          ],
+        ];
+        if (n.kind === "tool") {
+          result.push(["调用类型", n.nested ? "内部工具" : "模型发起"]);
+          if (n.name === "exec_command") result.push(["工具调用", toolStates[n.toolStatus] || "未知"]);
+          if (Number.isInteger(n.exitCode)) result.push(["退出码", n.exitCode]);
+          if (n.pollFor && Number.isInteger(n.out?.exit_code)) result.push(["原命令退出码", n.out.exit_code]);
+        } else {
+          const usage = n.usage;
+          const tokens = (value) => (Number.isFinite(value) ? fmt(value) + " tokens" : "—");
+          result.push(
+            ["输入", tokens(usage?.input_tokens)],
+            ["输出", tokens(usage?.output_tokens)],
+            ["缓存命中", tokens(usage?.cached_input_tokens)],
+            [
+              "缓存命中率",
+              cacheRate(usage),
+              "缓存命中 Token 总数 ÷ 输入 Token 总数。缺少数据或输入为零时显示 —",
+            ],
+          );
+        }
+        return `<div class="metrics">${result.map(([k, v, tip], i) => `<span class="metric ${k === "缓存命中率" ? "rate" : ""}" ${tip ? 'title="' + esc(tip) + '"' : ""}>${i ? "" : icon("time")}${k}<strong>${v}</strong></span>`).join("")}</div>`;
+      }
+      function breakdown(n, t) {
+        const isSession = n.kind === "session";
+        const children = isSession ? n.rounds : t.nodes;
+        const labels = ["耗时", "输入 Token", "输出 Token", "缓存命中率"];
+        const heading = `<div class="detailRow"><span>${isSession ? "轮次" : "调用"}</span>
+          <span class="detailSub">${isSession ? "模型 / 工具" : "执行时间"}</span>
+          ${labels.map((label, i) => `<span class="${i ? "detailUsage" : ""}">${label}</span>`).join("")}<span></span></div>`;
+        const count = (value) => (Number.isFinite(value) ? fmt(value) : "—");
+        const rows = children
+          .map((child) => {
+            const title = isSession ? `第 ${child.index} 轮 · ${child.name}` : name(child);
+            const failed = child.failed || child.failures;
+            const label = isSession
+              ? `<span class="childLabel">${child.models} 次 / ${child.tools} 次</span>`
+              : `<span class="miniTrack" title="开始于 ${sec(child.start)}"><i class="${child.kind}${failed ? " failed" : ""}" style="left:${(child.start / t.dur) * 100}%;width:${(child.duration / t.dur) * 100}%"></i></span>`;
+            const row = `<button class="detailRow" data-select="${child.id}" title="查看${esc(title)}">
+              <span class="detailName ${child.nested ? "nested" : ""}">${showType(child)}
+                <span class="title">${esc(title)}</span>
+                ${failed ? `<span class="dot error" title="${child.status || "含失败记录"}" aria-label="${child.status || "含失败记录"}"></span>` : ""}
+              </span>
+              <span class="detailSub">${label}</span>
+              <span class="${child.failed ? "error" : ""}">${sec(child.duration)}</span>
+              <span class="detailUsage">${count(child.usage?.input_tokens)}</span>
+              <span class="detailUsage">${count(child.usage?.output_tokens)}</span>
+              <span class="detailUsage">${cacheRate(child.usage)}</span>${icon("next")}</button>`;
+            if (isSession || !showIO) return row;
+            return (
+              row +
+              `<div class="inlineIO">${["in", "out"].map((side) => `<div><h3>${side === "in" ? "输入" : "输出"}</h3>${renderValue(side === "in" ? child.send : child.out, side, child, groupMode)}</div>`).join("")}</div>`
+            );
+          })
+          .join("");
+        return `<section class="breakdown"><div class="breakdownHeader">
+          <h2>${isSession ? "轮次明细" : "调用明细"}</h2>
+          ${isSession ? `<span>${children.length} 轮</span>` : ""}<span>${n.models} 次模型调用</span>
+          <span>${n.tools} 次工具调用</span>
+          ${n.commandFailures ? `<span class="failures">${n.commandFailures} 次命令失败</span>` : ""}
+          ${n.failures > n.commandFailures ? `<span class="failures">${n.failures - n.commandFailures} 次调用失败</span>` : ""}
+          ${!isSession && !n.metadata ? `<button class="expandIO" data-io="toggle" aria-expanded="${showIO}">${showIO ? "收起" : "展开"}各次输入输出${chevron(showIO)}</button>` : ""}
+          </div><div class="breakdownList">${heading}${rows}</div></section>`;
+      }
+      function breadcrumbs(s, t, n) {
+        const path = [];
+        if (n.kind === "session") {
+          path.push(s.agent, "会话", s.turns[0].time + " 开始");
+        } else {
+          path.push(`<button data-select="${s.id}">${esc(s.name)}</button>`);
+          const round = "第 " + byId.get(t.id).n.index + " 轮";
+          path.push(
+            n.kind === "turn"
+              ? round
+              : `<button data-select="${t.id}">${round} · ${esc(t.label)}</button>`,
+            t.time,
+          );
+        }
+        return `<div class="crumb">${path.join(icon("next"))}</div>`;
+      }
+      function renderDetail() {
+        const { s, t, n } = byId.get(selected);
+        const group = isGroup(n);
+        const status = n.status || (n.failed ? "失败" : "已完成");
+        const tone = n.failed ? "error" : status === "运行中" ? "running" : /未知|取消/.test(status) ? "unknown" : "";
+        const paired = n.kind === "session" && groupMode === "md" && !n.metadata;
+        const links = (n.links || [])
+          .map(
+            ([rel, id]) =>
+              `<button class="link" data-select="${id}">${rel} <strong>${esc(name(byId.get(id).n))}</strong>${icon("arrow")}</button>`,
+          )
+          .join("");
+        const sourceLabel = {
+          model: "inference_call_id",
+          tool: "tool_call_id",
+          session: "session_id",
+          turn: "turn_id",
+        }[n.kind];
+        $("#content").innerHTML =
+          breadcrumbs(s, t, n) +
+          `
+          <div class="headline">${showType(n)}<h1>${esc(name(n))}</h1>
+            <span class="status ${tone}"><span class="dot"></span>${status}</span>
+            ${
+              n.metadata
+                ? ""
+                : segment("mode", viewMode(n), [
+                    ["md", "Markdown"],
+                    ["json", "JSON"],
+                    ["plain", "纯文本"],
+                  ])
+            }
+          </div>
+          ${metrics(n)}
+          ${group ? "" : timeline(t, n)}
+          <div class="panes${group ? " summaryPanes" : ""}${paired ? " conversation" : ""}" style="--turn-count:${s.turns.length}">
+            ${panel("in", n)}${panel("out", n)}
+          </div>
+          ${group ? breakdown(n, t) : ""}
+          ${links ? `<div class="links"><h2>关联调用</h2>${links}</div>` : ""}
+          <div class="source">${icon("db")}${n.metadata ? "OTLP · 模拟上报 · 未提供请求和响应正文" : `Codex Rollout Trace · 模拟记录 · ${sourceLabel} = demo_${n.id}`}</div>`;
+      }
+      function pick(id) {
+        selected = id;
+        const { s, t, n } = byId.get(id);
+        source = "send";
+        showIO = false;
+        // Reveal ancestors, leaving the selected branch's own expansion unchanged.
+        if (n.kind !== "session") expanded.add(s.id);
+        if (!isGroup(n)) expanded.add(t.id);
+        $("#filter").value = "";
+        renderTree();
+        renderDetail();
+        $("#content").scrollTop = 0;
+        document.body.classList.remove("opened");
+        $("#tree [aria-current=true]")?.scrollIntoView({ block: "nearest" });
+      }
+      let toastTimer;
+      function notice(message) {
+        clearTimeout(toastTimer);
+        $("#notice").textContent = message;
+        $("#notice").hidden = false;
+        toastTimer = setTimeout(() => ($("#notice").hidden = true), 1800);
+      }
+      document.addEventListener("click", async (event) => {
+        const btn = event.target.closest("button");
+        if (!btn) return;
+        const action = btn.dataset;
+        if (action.expand) {
+          const key = action.expand;
+          if ($("#filter").value) {
+            $("#filter").value = "";
+            expanded = allBranches();
+          }
+          if (expanded.has(key)) expanded.delete(key);
+          else expanded.add(key);
+          renderTree();
+          $('#tree [data-expand="' + key + '"]').focus({ preventScroll: true });
+        }
+        if (action.select) pick(action.select);
+        if (action.mode) {
+          if (isGroup(byId.get(selected).n)) groupMode = action.mode;
+          else mode = action.mode;
+          renderDetail();
+        }
+        if (action.io) {
+          showIO = !showIO;
+          const { n, t } = byId.get(selected);
+          $(".breakdown").outerHTML = breakdown(n, t);
+          $(".expandIO").focus({ preventScroll: true });
+        }
+        if (action.source) {
+          source = action.source;
+          const current = $("#inBody").closest(".panel");
+          current.outerHTML = panel("in", byId.get(selected).n);
+        }
+        if (action.copy) {
+          const { n } = byId.get(selected);
+          const obj = panelValue(n, action.copy);
+          const format = viewMode(n);
+          const data =
+            format === "md"
+              ? $("#" + action.copy + "Body").innerText
+              : JSON.stringify(obj, null, format === "plain" ? 0 : 2);
+          try {
+            await navigator.clipboard.writeText(data);
+            notice("已复制" + (action.copy === "in" ? "输入" : "输出"));
+          } catch {
+            const r = document.createRange();
+            r.selectNodeContents($("#" + action.copy + "Body"));
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(r);
+            notice("已选中文本，请按系统复制快捷键");
+          }
+        }
+      });
+      $("#fold").onclick = () => {
+        const shouldClose = $("#filter").value.trim() || sessions.some((s) => expanded.has(s.id));
+        $("#filter").value = "";
+        expanded = shouldClose ? new Set() : allBranches();
+        renderTree();
+      };
+      $("#lens").innerHTML = icon("lens");
+      $("#drawer").innerHTML = icon("menu");
+      $("#filter").oninput = renderTree;
+      $("#drawer").onclick = () => document.body.classList.toggle("opened");
+      $("#shade").onclick = () => document.body.classList.remove("opened");
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") document.body.classList.remove("opened");
+      });
+      renderTree();
+      renderDetail();
+    </script>
+  </body>
+</html>
