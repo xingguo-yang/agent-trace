@@ -105,6 +105,22 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
     assert.deepEqual(await headings.allTextContents(), [label + "输入", label + "输出"]);
     assert.equal(await headings.locator(":scope > svg").count(), 0);
   };
+  const checkConversation = async () => {
+    const headings = await page.locator(".conversation .panelHead h2").allTextContents();
+    assert.ok(headings.length >= 2);
+    assert.equal(headings.length % 2, 0);
+    assert.deepEqual(headings.slice(0, 2), ["第 1 轮 · 输入", "第 1 轮 · 输出"]);
+    const positions = await page.locator(".exchangePair").first().locator(".panel").evaluateAll((panels) =>
+      panels.map((panel) => ({
+        head: panel.querySelector(".panelHead")!.getBoundingClientRect().y,
+        body: panel.querySelector(".body")!.getBoundingClientRect().y,
+      })),
+    );
+    assert.equal(positions.length, 2);
+    assert.ok(positions.every((p) => p.head < p.body));
+    assert.equal(Math.round(positions[0].head), Math.round(positions[1].head));
+    assert.equal(Math.round(positions[0].body), Math.round(positions[1].body));
+  };
   const launchUI = async () => {
     for (let i = 0; i < 100 && !existsSync(launch); i++) await wait(50);
     assert.ok(existsSync(launch));
@@ -146,11 +162,18 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
   await click("#tree .session .branchSelect", "候选人搜索排序");
   await see(".exchange", "定位同分排序 t1");
   await see(".exchange", "同分时");
-  await checkPanelTitles("会话");
+  await checkConversation();
   assert.match(await page.locator(".sessionTime").first().innerText(), /^\d\d:\d\d$/);
   assert.doesNotMatch(await page.locator(".conversation").innerText(), /原会话继承的规则/);
   await click(".exchange button", "第 1 轮");
   await see(".breakdownHeader", "1 次命令失败");
+  const totalRows = await page.locator("button.detailRow").count();
+  await click(".breakdownHeader button", "只看失败");
+  const failedRows = await page.locator("button.detailRow").count();
+  assert.ok(failedRows > 0 && failedRows < totalRows);
+  assert.equal(await page.locator("button.detailRow .dot.error").count(), failedRows);
+  await click(".breakdownHeader button", "查看全部");
+  assert.equal(await page.locator("button.detailRow").count(), totalRows);
   await checkPanelTitles("本轮");
   await see(".metrics", "73.72%");
   await click("button.detailRow", "sample-model #2");
@@ -178,6 +201,7 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
     }),
   );
   await page.getByRole("button", { name: "复制模型输入" }).click();
+  await see(".copyFeedback", "已复制");
   const copied = await page.evaluate(() => document.body.dataset.copied || "");
   assert.match(copied, /末尾标记/);
   assert.match(copied, /要运行的命令/);
@@ -239,8 +263,11 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.locator("#content").evaluate((el) => el.scrollWidth - el.clientWidth), 0);
   await page.locator("#drawer").click();
+  assert.equal(await page.locator("#drawer").getAttribute("aria-expanded"), "true");
   await page.locator("#tree .row.model").first().click();
   await see(".note", "已脱敏");
+  assert.equal(await page.locator("#drawer").getAttribute("aria-expanded"), "false");
+  assert.equal(await page.locator(".panel .body").first().evaluate((e) => getComputedStyle(e).overflow), "visible");
   await page.setViewportSize({ width: 1360, height: 820 });
   await click(".session .branchSelect", "多轮调试");
   await see(".exchange", "定位同分排序 q59");
@@ -268,6 +295,7 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
   await page.waitForFunction(() => document.querySelectorAll("#tree .session").length === 1);
   await click(".session .branchSelect", "候选人搜索排序");
   await see(".exchange", "定位同分排序 t1");
+  assert.equal(await search.inputValue(), "候选人搜索排序");
   await page.goto("about:blank");
   await stop();
   server = run(["--metadata"]);

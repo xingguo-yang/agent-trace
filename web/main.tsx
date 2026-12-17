@@ -250,7 +250,6 @@ function App() {
         return next;
       });
     show(false);
-    setSearch("");
   }
   const pick = (n: NodeInfo, keepBranches = false) =>
     navigate({ session: n.sessionId, turn: n.turnId, id: n.id }, keepBranches);
@@ -288,7 +287,13 @@ function App() {
   return (
     <div className={drawer ? "opened" : ""}>
       <header className="top">
-        <button id="drawer" aria-label="展开调用树" onClick={() => show(!drawer)}>
+        <button
+          id="drawer"
+          aria-label={drawer ? "收起调用树" : "展开调用树"}
+          aria-expanded={drawer}
+          aria-controls="sidebar"
+          onClick={() => show(!drawer)}
+        >
           <Menu />
         </button>
         <div className="brand">
@@ -324,7 +329,7 @@ function App() {
         </div>
       </header>
       <div className="layout">
-        <aside>
+        <aside id="sidebar">
           <div className="asideTitle">
             <h2>会话与轮次</h2>
             <label className="sessionFilter">

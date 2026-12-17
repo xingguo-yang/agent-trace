@@ -683,6 +683,11 @@ h1 {
 .iconBtn:hover {
   background: #e8eef0;
 }
+.copyFeedback {
+  color: var(--teal);
+  font-size: 11px;
+  white-space: nowrap;
+}
 .badge {
   font-size: 11.5px;
   color: #4c6371;
@@ -792,7 +797,7 @@ h1 {
     BlinkMacSystemFont,
     "PingFang SC",
     sans-serif;
-  color: #83949d;
+  color: #60717b;
 }
 
 .plain {
@@ -1044,7 +1049,7 @@ h1 {
   gap: 7px;
   align-items: center;
   font-size: 11.5px;
-  color: #71818b;
+  color: #60717b;
 }
 .source svg {
   width: 14px;
@@ -1062,20 +1067,18 @@ h1 {
   padding: 3px 0;
 }
 .conversation {
-  grid-template-rows: auto repeat(var(--turn-count), auto);
-  row-gap: 0;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 14px;
 }
-.conversation .panel {
+.exchangePair {
   display: grid;
-  grid-row: 1/-1;
-  grid-template-rows: subgrid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
   align-items: stretch;
 }
 .conversation .body {
-  display: grid;
-  grid-row: 2/-1;
-  grid-template-rows: subgrid;
-  padding: 0 15px;
+  padding: 12px 15px 17px;
+  scrollbar-gutter: stable;
 }
 .exchange {
   padding: 11px 0 13px;
@@ -1125,6 +1128,14 @@ h1 {
   font-weight: 550;
 }
 .breakdownHeader .expandIO:hover {
+  text-decoration: underline;
+}
+.breakdownHeader .failureFilter {
+  color: var(--teal);
+  font-weight: 550;
+  padding-block: 4px;
+}
+.breakdownHeader .failureFilter:hover {
   text-decoration: underline;
 }
 .breakdownHeader .failures {
@@ -1246,22 +1257,11 @@ button.detailRow:focus-visible {
     display: none;
   }
 }
-@media (min-width: 761px) and (max-width: 1080px) {
-  .panes.conversation {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
 @media (max-width: 760px) {
-  .conversation,
+  .exchangePair,
   .inlineIO {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto;
     row-gap: 12px;
-  }
-  .conversation .panel,
-  .conversation .body {
-    display: block;
-    grid-row: auto;
   }
   .branchSelect {
     padding-block: 11px;
@@ -1296,6 +1296,7 @@ button.detailRow:focus-visible {
   .body {
     min-height: 0;
     max-height: none;
+    overflow: visible;
   }
   .headline .segment {
     margin-left: 0;
@@ -1375,6 +1376,9 @@ button.detailRow:focus-visible {
   }
   #drawer {
     display: inline-flex;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
   }
   .opened aside,
   .opened #shade {
@@ -1546,7 +1550,8 @@ button.detailRow:focus-visible {
   max-height: 50vh;
 }
 .summaryPanes.conversation .body {
-  max-height: none;
+  max-height: 40vh;
+  overflow: auto;
 }
 .exchange .markdown {
   margin-top: 4px;

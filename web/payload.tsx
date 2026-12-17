@@ -270,6 +270,7 @@ export function Panel({
   mode,
   rounds,
   pick,
+  heading,
   inline = false,
 }: {
   n: NodeInfo;
@@ -277,6 +278,7 @@ export function Panel({
   mode: Mode;
   rounds?: NodeInfo[];
   pick?: (n: NodeInfo) => void;
+  heading?: string;
   inline?: boolean;
 }) {
   const [tab, setTab] = useState<"request" | "prepared">("request");
@@ -288,7 +290,7 @@ export function Panel({
   const key = n.id + role + targets.map(bodyKey).join();
   const [result, setResult] = useState<{ key: string; role: Role; data: Payload[] }>();
   const previous = useRef(new Map<string, Payload>());
-  const [copied, setCopy] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const element = useRef<HTMLDivElement>(null);
   const [shown, show] = useState(!inline);
   useEffect(() => {
@@ -305,7 +307,7 @@ export function Panel({
   useEffect(() => {
     if (!shown) return;
     const controller = new AbortController();
-    setCopy(false);
+    setCopyStatus("idle");
     async function fetchOne(t: NodeInfo): Promise<Payload> {
       if (!t.roles[role]) {
         const note =
@@ -351,7 +353,7 @@ export function Panel({
   const value = rounds
     ? data?.map((p, i) => ({ turn: rounds[i].index, [input ? "input" : "output"]: p.value ?? null }))
     : data?.[0]?.value;
-  const title = titles[n.kind] + (input ? "输入" : "输出");
+  const title = heading ?? titles[n.kind] + (input ? "输入" : "输出");
   const summary = n.inputs?.[role];
   const notes: string[] = [];
   if (data?.some((p) => p.redacted)) notes.push("已脱敏");
@@ -390,10 +392,12 @@ export function Panel({
             : copyMarkdown(value, target?.innerText || "")
           : JSON.stringify(value, null, mode === "json" ? 2 : 0),
       );
-      setCopy(true);
-      setTimeout(() => setCopy(false), 1800);
+      setCopyStatus("copied");
+      setTimeout(() => setCopyStatus("idle"), 1800);
     } catch {
       if (target) window.getSelection()?.selectAllChildren(target);
+      setCopyStatus("failed");
+      setTimeout(() => setCopyStatus("idle"), 2600);
     }
   };
   function render() {
@@ -462,14 +466,19 @@ export function Panel({
             />
           )
         )}
+        {copyStatus !== "idle" && (
+          <span className={"copyFeedback" + (copyStatus === "failed" ? " error" : "")} role="status">
+            {copyStatus === "copied" ? "已复制" : "复制失败，已选中正文"}
+          </span>
+        )}
         {valid && !refreshing && !data?.some((p) => p.preview) && (
           <button
             className="iconBtn"
-            title={copied ? "已复制" : "复制" + title}
+            title={copyStatus === "copied" ? "已复制" : "复制" + title}
             aria-label={"复制" + title}
             onClick={onCopy}
           >
-            {copied ? <Check /> : <Copy />}
+            {copyStatus === "copied" ? <Check /> : <Copy />}
           </button>
         )}
       </div>

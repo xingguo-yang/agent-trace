@@ -1,5 +1,4 @@
 import { Fragment, useState } from "react";
-import type { CSSProperties } from "react";
 import {
   ArrowLeftRight,
   Bot,
@@ -24,8 +23,19 @@ const linkLabels = {
   poll: ["读取结果", "原命令"],
 };
 export const label = (n: NodeInfo) => n.name + (n.kind === "model" && n.index ? " #" + n.index : "");
-export const duration = (ms: number | null) =>
-  ms == null ? "—" : ms < 1000 ? ms + " ms" : Number((ms / 1000).toFixed(2)) + " s";
+export const duration = (ms: number | null) => {
+  if (ms == null) return "—";
+  if (ms < 1000) return ms + " ms";
+  if (ms < 60000) return Number((ms / 1000).toFixed(2)) + " s";
+  const total = Math.round(ms / 1000),
+    seconds = total % 60,
+    minutes = Math.floor(total / 60) % 60,
+    hours = Math.floor(total / 3600);
+  const tail = String(minutes).padStart(2, "0") + "分" + String(seconds).padStart(2, "0") + "秒";
+  return hours
+    ? hours + "小时" + tail
+    : Math.floor(total / 60) + "分" + String(seconds).padStart(2, "0") + "秒";
+};
 const num = (n: number | null) => (n == null ? "—" : n.toLocaleString("en-US"));
 export const bad = (n: NodeInfo) => n.status === "failed" || n.command === "failed";
 export function status(n: NodeInfo) {
@@ -162,8 +172,13 @@ function Timeline({ tree, n, pick }: { tree: Tree; n: NodeInfo; pick: Pick }) {
 type Pick = (n: NodeInfo) => void;
 function Rows({ n, items, mode, pick }: { n: NodeInfo; items: NodeInfo[]; mode: Mode; pick: Pick }) {
   const [show, set] = useState(false);
+  const [failedOnly, setFailedOnly] = useState(false);
   const session = n.kind === "session";
   const m = n.metrics;
+  const hasFailure = (item: NodeInfo) =>
+    bad(item) || !!(item.metrics.commandFailures + item.metrics.failures);
+  const failureCount = items.filter(hasFailure).length;
+  const visibleItems = failedOnly ? items.filter(hasFailure) : items;
   return (
     <section className="breakdown">
       <div className="breakdownHeader">
@@ -173,6 +188,11 @@ function Rows({ n, items, mode, pick }: { n: NodeInfo; items: NodeInfo[]; mode: 
         <span>{m.tools} 次工具调用</span>
         {!!m.commandFailures && <span className="failures">{m.commandFailures} 次命令失败</span>}
         {!!m.failures && <span className="failures">{m.failures} 次调用失败</span>}
+        {(!!failureCount || failedOnly) && (
+          <button className="failureFilter" aria-pressed={failedOnly} onClick={() => setFailedOnly(!failedOnly)}>
+            {failedOnly ? "查看全部" : "只看失败（" + failureCount + "）"}
+          </button>
+        )}
         {!session && n.capture !== "metadata" && (
           <button className="expandIO" aria-expanded={show} onClick={() => set(!show)}>
             {show ? "收起" : "展开"}各次输入输出
@@ -191,10 +211,10 @@ function Rows({ n, items, mode, pick }: { n: NodeInfo; items: NodeInfo[]; mode: 
             </span>
           ))}
         </div>
-        {items.map((item) => {
-          const { usage: u, commandFailures, failures, models, tools } = item.metrics;
+        {visibleItems.map((item) => {
+          const { usage: u, models, tools } = item.metrics;
           const title = session && !item.subtask ? "第 " + item.index + " 轮 · " + item.name : label(item);
-          const fail = bad(item) || !!(commandFailures + failures);
+          const fail = hasFailure(item);
           return (
             <Fragment key={item.id}>
               <button className="detailRow" title={title + " · " + status(item)} onClick={() => pick(item)}>
@@ -233,6 +253,7 @@ function Rows({ n, items, mode, pick }: { n: NodeInfo; items: NodeInfo[]; mode: 
             </Fragment>
           );
         })}
+        {failedOnly && !visibleItems.length && <p className="empty">当前没有失败记录</p>}
       </div>
     </section>
   );
@@ -261,6 +282,7 @@ export function Detail({
     session = n.kind === "session";
   const turnIndex = turns.find((x) => x.id === n.turnId)?.index;
   const paired = session && mode === "md";
+  const visibleTurns = turns.filter((t) => !t.subtask);
   const title = status(n);
   const tone = bad(n)
     ? "error"
@@ -314,21 +336,39 @@ export function Detail({
       </div>
       <Metrics n={n} />
       {!group && tree && <Timeline n={n} tree={tree} pick={pick} />}
-      <div
-        className={"panes" + (group ? " summaryPanes" : "") + (paired ? " conversation" : "")}
-        style={{ "--turn-count": turns.filter((t) => !t.subtask).length || 1 } as CSSProperties}
-      >
-        {[true, false].map((input) => (
-          <Panel
-            key={String(input)}
-            n={n}
-            input={input}
-            mode={mode}
-            rounds={session ? turns.filter((t) => !t.subtask) : undefined}
-            pick={pick}
-          />
-        ))}
-      </div>
+      {paired ? (
+        <div className="panes summaryPanes conversation">
+          {visibleTurns.map((turn) => (
+            <div className="exchangePair" key={turn.id}>
+              {[true, false].map((input) => (
+                <Panel
+                  key={String(input)}
+                  n={n}
+                  input={input}
+                  mode={mode}
+                  rounds={[turn]}
+                  pick={pick}
+                  heading={"第 " + turn.index + " 轮 · " + (input ? "输入" : "输出")}
+                />
+              ))}
+            </div>
+          ))}
+          {!visibleTurns.length && <p className="empty">暂无轮次内容</p>}
+        </div>
+      ) : (
+        <div className={"panes" + (group ? " summaryPanes" : "")}>
+          {[true, false].map((input) => (
+            <Panel
+              key={String(input)}
+              n={n}
+              input={input}
+              mode={mode}
+              rounds={session ? visibleTurns : undefined}
+              pick={pick}
+            />
+          ))}
+        </div>
+      )}
       {group && <Rows n={n} mode={mode} pick={pick} items={session ? turns : (tree?.nodes ?? [])} />}
       {!!n.links?.length && (
         <div className="links">
