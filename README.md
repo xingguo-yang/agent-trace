@@ -1,14 +1,29 @@
-# Agent Trace · 本地 Agent 调用追踪
+# Agent Trace — Local trace viewer for OpenAI Codex
 
-[MIT 许可证](./LICENSE) · **[设计方案与验证记录](./本地Agent追踪系统设计方案.md)** · [交互原型源码](./prototype.html) · [会话](./preview-session.png) · [轮次](./preview-turn.png) · [模型](./preview.png)
+[中文指南](./README.zh-CN.md) · [Quick start](#quick-start) · [Interactive demo](#try-a-sample-trace) · [Headless check](#headless-check-for-coding-agents) · [Design and validation](./本地Agent追踪系统设计方案.md) · [MIT](./LICENSE)
 
-用一个 Node.js 进程在本机查看 Agent 会话、轮次、模型请求和工具执行。适配器共用 OTel 追踪语义、SQLite 索引和查询 API。当前可用的适配器是 Codex，Claude Code、OpenCode 等可按相同接口接入。无需单独安装数据库、Collector 或浏览器扩展。
+Agent Trace is an open-source **Codex trace viewer** for debugging AI agent sessions on your own machine. Inspect LLM requests and responses, trace tool calls and their results, and check token usage and prompt cache hit rates by turn or session.
 
-## 快速开始
+**中文** · 本地查看 Codex 调用链，核对模型实际请求与历史上下文，追踪工具结果回传、命令退出码、Token 用量和缓存命中率。[查看中文快速开始](./README.zh-CN.md#快速开始)
 
-需要 Node.js 24.12 或更高版本，以及本机已录制的 Codex Rollout Trace。服务默认读取 `CODEX_ROLLOUT_TRACE_ROOT` 或 `~/.codex/rollout-traces`，可用 `--root` 指定其他目录。查看器只读源文件，不会替你开启录制。
+The viewer reads **Codex Rollout Trace** bundles (v2 and v3) from disk. It runs as one Node.js process with embedded SQLite. No API key, cloud tracing account, proxy, or OpenTelemetry Collector is required to view a recording. The UI is in Chinese.
 
-首次运行执行以下命令。普通启动会读取本机已授权的 v2、v3 追踪正文，无需指定 Codex 程序。
+![Agent Trace showing a Codex session tree with the recorded model input and output side by side, using sample data](./preview.png)
+
+[Session overview](./preview-session.png) · [Turn details](./preview-turn.png) · [Model request and response](./preview.png)
+
+## What can I debug?
+
+| Question | Where to look |
+| --- | --- |
+| What did Codex send in this request? | Compare **本次输入** (outgoing request) with **历史输入** (prepared prompt, when recorded). A continuation may send just one new tool result. |
+| Why did a test fail when the tool call completed? | Follow **触发工具** to the command, check its exit code, then follow **结果回传** to the request that received the result. For asynchronous commands, the exit code may arrive later via `write_stdin`. |
+| Which tools were available to the model? | Expand **工具定义** in Markdown view to inspect parameters in `tools` and nested `additional_tools`. The trace tree shows which tools ran. |
+| How many tokens did this session use? | Select a session or turn for input, output and cached tokens. **统计不完整** flags missing usage. The cache hit rate uses only calls with both input and cached counts. |
+
+## Quick start
+
+Already have Codex Rollout Trace recordings? Install from source with **Node.js 24.12+**, npm and Git. Otherwise, [try the sample](#try-a-sample-trace) or [record a new session](#record-a-codex-cli-session) first.
 
 ```sh
 git clone https://github.com/xingguo-yang/agent-trace.git
@@ -17,94 +32,68 @@ npm ci
 npm start -- --open
 ```
 
-**所有节点都没有输入输出时**，先检查页面顶部。若显示“仅元数据”，在原终端按 Ctrl+C 停止，再执行上面的启动命令，重新打开新生成的启动页。仅查看事件时可加 `--metadata`，此模式跳过所有正文。
+The viewer looks for recordings in `CODEX_ROLLOUT_TRACE_ROOT` or, by default, `~/.codex/rollout-traces`. Pass `--root` to override both.
 
-- **访问页面**　服务默认监听 `127.0.0.1:4319`。若浏览器没有自动打开，在 macOS 上执行 `open ~/.local/share/agent-trace/open.html`。启动页含本次服务的登录凭据，请勿分享。换用 `--port` 或 `--home` 时，以终端打印的路径为准。
-- **重复启动**　同一项目、同一配置已在运行时，命令复用原服务并正常退出。带 `--open` 会打开原启动页。其他程序占用端口、采集配置不同或启动页无法验证时，命令会说明原因并退出，保留原进程。可改用 `npm start -- --port 4320 --open`。升级旧版后端或修改服务端代码后，需重启原服务一次。
-- **直接读取**　默认按追踪包中的定位信息解码正文。只想看某个时间之后开始的包，可追加 `--since 2026-12-15T19:01:00+08:00`。仅有部分节点缺少正文时，检查录制是否完成、是否有准备快照及隐私限制。
-- **可选回放**　仅在需要用原录制程序做对照时，按版本指定 `--v2`、`--v3` 绝对路径或设置 `TRACE_CODEX_V2`、`TRACE_CODEX_V3`。启用回放后，未配置对应程序的版本只读元数据。取消这些设置可恢复默认直接读取。
-- **索引与更新**　SQLite 保存在当前用户的私有目录 `~/.local/share/agent-trace`，包含脱敏后的短标题、调用摘要与正文定位信息。更换来源、时间范围或回放配置会使用独立索引。服务每轮扫描结束 3 秒后再检查变更，浏览器通过 SSE 刷新。`--once` 只执行一次索引并退出。
-- **日常使用**　已有前端构建时可用 `npm run serve -- --open`。终端启动的前台服务按 Ctrl+C 停止。每次重启都要用新的启动页登录。
-- **开发验证**　`npm test` 跑单元与集成测试，`npm run build` 做类型检查和构建。安装了 Chrome 后可用 `npm run test:e2e` 测试真实启动流程，Edge 使用 `TRACE_BROWSER=msedge npm run test:e2e`。测试使用独立临时目录和合成数据。
+The server listens on `127.0.0.1:4319`. If the browser doesn't open, open the **local HTML file printed in the terminal**. It contains a login credential for this run. Keep it private. Stop the server with Ctrl+C.
 
-### 如何核对一次请求
+### Record a Codex CLI session
 
-左侧按最近活动日期分组，右侧小字显示时间。默认录制目录优先读取 `~/.codex/session_index.jsonl` 的会话标题，缺少标题时取首条可确认的用户问题摘要。点击箭头控制折叠，点击标题看详情。
+Agent Trace reads existing files and leaves Codex settings unchanged. On a Codex CLI build that supports [Rollout Trace](https://github.com/openai/codex/blob/main/codex-rs/rollout-trace/README.md), run the following in a separate terminal on macOS or Linux. Use a non-sensitive test prompt. Recordings can contain source code, prompts, tool arguments and terminal output.
 
-在左上角“会话与轮次”旁选择会话类型。切换时保留搜索词，列表和分页使用相同的筛选范围。
+```sh
+mkdir -p -m 700 "$HOME/.codex/rollout-traces"
+CODEX_ROLLOUT_TRACE_ROOT="$HOME/.codex/rollout-traces" codex
+```
 
-| 会话类型 | 显示内容 |
+This sets the variable for that invocation only. After a turn, look for a new bundle containing `manifest.json` and `trace.jsonl` under the trace root. The viewer rescans automatically. A separately launched desktop app may have a different environment.
+
+### Try a sample trace
+
+Open [prototype.html](./prototype.html) locally after cloning or downloading the repository. The standalone demo uses synthetic data. On GitHub the link shows the source.
+
+1. The demo opens on **gpt-example #2** under **候选人搜索排序 → 定位同分排序问题**.
+2. Compare **本次输入** (one new item) with **历史输入** (five prepared items).
+3. Click **触发工具**. The tool completed, but the test exited with code `1`. Click **结果回传** to find the failure in the input to **gpt-example #3**.
+
+### Headless check for coding agents
+
+Run this check from the repository root with Node.js 24.12+ and a POSIX shell. It creates one synthetic bundle in a temporary directory and runs the real indexer once. It needs no Codex account, browser, dependency install or UI build.
+
+```sh
+(
+  set -e
+  demo=$(mktemp -d)
+  unset TRACE_CODEX_V2 TRACE_CODEX_V3
+  node --input-type=module -e 'import { recording } from "./tests/recording.ts"; recording(process.argv[1])' "$demo/traces"
+  HOME="$demo" node server/main.ts --root "$demo/traces" --once
+)
+```
+
+Expected JSON fields are `"total":1`, `"processed":1`, `"errors":0` and `"meta":0`. This checks that the [sample recording](./tests/recording.ts) was indexed with payloads enabled. No personal trace directory is scanned.
+
+## Compatibility and troubleshooting
+
+In a [local validation run](./本地Agent追踪系统设计方案.md) on 24 v3 and 27 v2 bundles, all 27 v2 requests were readable even though none of those bundles included a prepared prompt. This is why the viewer reports each input separately.
+
+- **Empty session list** — Point `--root` at the directory **containing** the bundle folders. Regular JSONL chat transcripts under `~/.codex/sessions/` cannot supply the required data. Recording starts with the configured Codex process and cannot recover earlier requests.
+- **Missing inputs or outputs** — Check for **仅元数据** (metadata only), incomplete recordings, privacy restrictions or an unsupported format. A missing prepared prompt stays unavailable. The viewer never fills it in from chat history.
+- **Version support** — The built-in reader parses v2 and v3 raw bundles directly. Upstream formats can change. Optional replay via `--v2` or `--v3` requires the exact executable that recorded the bundle. See the [compatibility notes and sample results](./README.zh-CN.md#设计与验证).
+- **Scope** — Codex is the only implemented adapter. Agent Trace uses OpenTelemetry concepts internally. It has no OTLP receiver, bulk export or multi-user dashboard. Recordings cannot establish the final server-side context or reproduce every network frame.
+
+## Local storage and controls
+
+The viewer reads source bundles without modifying them. It stores an index with short titles, summaries and payload references in `~/.local/share/agent-trace`. Treat both the index and recordings as sensitive. Redaction can miss secrets in free text. Review anything you copy or share.
+
+| Command after `npm ci` | Purpose |
 | --- | --- |
-| 用户会话（默认） | 普通对话、混合会话以及无法确认来源的记录 |
-| 后台会话 | 已识别的 Codex 消息建议、标题生成、描述生成和 OpenViking 记忆压缩任务 |
-| 全部会话 | 所有可见记录，后台任务带“后台”标记 |
+| `npm start -- --root /path/to/rollout-traces --open` | Build the UI and inspect a different trace root. |
+| `npm start -- --metadata --open` | Skip payloads and inspect event metadata. |
+| `npm run serve -- --open` | Reuse an existing UI build. |
+| `npm run serve -- --once` | Index once, print a JSON scan summary and exit. |
+| `npm run serve -- --help` | List options including `--since`, `--home` and `--port`. |
 
-筛选不会删除记录或改变 Token 统计。升级后首次启动会自动更新已有索引。仅元数据模式不读取正文中的来源标记，无法确认的任务会保留在“用户会话”中。
+## Development
 
-轮次和会话分别累加已知的输入、输出和缓存命中 Token，某项全部缺失时显示“—”。“统计不完整（110/111）”表示 111 次模型调用中有 110 次记录了全部三项用量。命中率仅使用同时记录输入和缓存命中的调用，按合计值相除。
+Run `npm test` for synthetic-data tests, `npm run build` for type checking and the production build, or `npm run test:e2e` with Chrome installed.
 
-分支会话独立统计。模型的“本次输入”和“历史输入”分别按当前包内记录展示，保留已经带入的历史或摘要，不回读原会话拼接。确认涉及显式禁读的历史时，整包降为元数据。原会话的轮次、工具执行不重复计入分支，分支实际消耗的 Token 正常统计。
-
-点击会话或轮次名称查看对应的输入、回复、用量和失败统计。点击模型可分别查看“本次输入”和“历史输入”，以及记录的响应。两处独立统计顶层工具和内嵌的 `additional_tools`。点击工具可核对原始调用状态、命令退出码和结果回传目标。异步命令以关联到的最终退出码为准，失败只归到原命令一次。
-
-模型详情切到 **Markdown** 后，工具定义、开发者、用户、助手等内容默认折叠。点击整行展开，复制时包含折叠的内容。展开“工具定义”后，按命名空间查看工具名称和用途。点击工具名可查看记录中的参数类型、必填项、可选值、默认值或自定义输入格式。顶部统计已去重，同一工具在后续位置出现时标注“再次提供”。实际执行情况请看追踪树里的工具节点。
-
-缺少准备快照时保留缺失提示。页面展示录制到的结构化数据，不能还原全部网络帧。首版尚未提供 OTLP 接收、跨子线程调度跳转和批量导出。
-
-## 在原型里排查命令失败
-
-克隆仓库后，在浏览器中打开 [prototype.html](./prototype.html) 即可体验以下模拟场景，无需安装依赖或提供追踪包。服务页面只显示本机实际采集的数据。
-
-![中文追踪界面，左侧为会话调用树，右侧并排显示本次输入和模型输出](./preview.png)
-
-1. 点击“候选人搜索排序”，查看每轮提问与答复、累计耗时和缓存命中率。点名称查看详情，点箭头只控制折叠。
-2. 进入“定位同分排序问题”，选择 `gpt-example #2`。切换“本次输入”和“历史输入”，对照实际发送的 1 项结果和准备阶段的 5 项上下文。
-3. 点击“触发工具”，可以看到工具调用已完成，但测试命令的退出码为 1。再点“结果回传”，核对 `gpt-example #3` 收到的结果。整轮正常完成，命令失败计 1 次。
-
-在“核对导入字段”中还能验证两种容易误判的情况。
-
-- **异步命令。** 点击内部的 `exec_command`，首次调用仅返回会话标识。点击“最终结果”查看 `write_stdin` 返回的退出码 1。原命令标为失败，读取结果的调用已完成，失败只计一次。
-- **工具定义。** 选择模型 #2，本次增量请求未携带工具定义。“历史输入”的顶层 `tools` 虽为空数组，`input` 中的 `additional_tools` 仍包含 4 个命名空间、14 个工具定义。切到 Markdown 可查看分组名称和工具名称。
-
-“检查职位同步”演示只有元数据的情况。未采集的内容保留缺失提示。
-
-## 设计与验证
-
-采集时，适配器提取节点、用量和关联证据，SQLite 保存索引与正文引用。查看页面时，列表和树只查 SQLite，选中节点后由查询服务校验权限、调用对应读取器并统一脱敏。原始文件失效时已索引的摘要仍可查看。
-
-2026-12-16 用本机 24 个 v3 包和 27 个 v2 包做了只读验证。
-
-- **轮次消息。** v3 样本有 29 轮，其中 28 轮发起过模型请求，均可从准备快照定位本轮输入。13 轮已完成，最终回复与完成事件逐字一致。
-- **旧包兼容。** 27 个 v2 包均缺少准备快照，但 27 个实际请求和 26 次已完成调用的输出均可读取。缺失的“历史输入”单独提示。
-- **工具回传。** 同包内按快照推导出 6,476 条候选关联，按实际请求确认 354 条。另有 89 项可在同会话旧包中匹配，单独核对。已取消请求中找不到执行来源的结果项保留未匹配状态。
-- **补充复测。** 7 条非零退出的命令对应的工具调用均已完成。v3 的 282 份准备快照顶层均为 `tools: []`，全部包含内嵌工具定义。命令结果和工具清单均按附录 A.3 的规则判断。
-- **重复导入。** 将 v3 样本中的模型与工具记录重复写入内存 SQLite，两次均为 755 个调用、818 条包内关联，已知用量合计不变。用第二个模拟来源复用相同外部 ID，未发生跨来源误连。
-
-[正式设计方案](./本地Agent追踪系统设计方案.md)是开发依据。第 2 节说明采集和查询流程，第 4 节定义界面和统计，第 5–7 节给出索引、接口与验收。附录 A 说明 Codex 取数规则，附录 B 列出样本范围、性能和待验证项。
-
-## Codex 采集调研
-
-| 数据源 | 能直接回答 | 不能据此断言 | 决策 |
-| --- | --- | --- | --- |
-| Codex Rollout Trace | 逐次尝试的请求、可用的准备快照、记录的输出项、工具、代码执行、压缩及子线程关系 | 已保留所有响应帧、服务端最终上下文或所有工具定义 | 选用，按录制版本解析 |
-| Codex 会话记录（sessions） | 用户消息、回复、部分工具输入输出和轮次 | 重新拼起来就等于实际请求，或者每条消息对应一次模型请求 | 未采用，缺失提示由采集状态提供 |
-| Codex Hooks | 每次模型尝试前后的模型名、轮次、状态及可用的用量，工具前后事件 | 每次都会收到请求体、完整响应、所有托管工具事件 | 未采用 |
-| Codex 原生 OTel | API 请求状态、耗时、部分工具事件、可配置的日志与 Span | 有标准导出就一定带全量 input、tools 和响应 | 采集器自行映射为 OTel，不依赖内置导出 |
-| 自有客户端的传输层记录 | 实际经该传输路径的请求体、响应体或流事件 | 还原未经过该路径的历史数据，或模型服务内部处理 | 确定需要逐帧时单独做 |
-
-[Codex Hooks 说明](https://learn.chatgpt.com/docs/hooks#premodelrequest-and-postmodelrequest)列出了逐次尝试的模型钩子。当前[输入协议](https://github.com/openai/codex/blob/main/codex-rs/hooks/schema/generated/model-request.command.input.schema.json)还包含可空的 response_id，可用于确定关联。命令 Hook 接收 JSON，转成 OTLP 需要额外适配。Codex 也能直接[配置追踪导出](https://learn.chatgpt.com/docs/config-file/config-reference#oteltrace_exporter)，[遥测事件目录](https://learn.chatgpt.com/docs/config-file/config-advanced#observability-and-telemetry)没有承诺完整的模型正文。
-
-### 回放和隐私边界
-
-- 本机通过 `CODEX_ROLLOUT_TRACE_ROOT` 录制到 `~/.codex/rollout-traces`。桌面应用与终端的启动环境可能不同，是否启用以新会话是否生成包为准。查看器不会修改配置或删除源文件。录制独立于查看器，录制目录须可写且限制访问。
-- [官方回放说明](https://github.com/openai/codex/blob/main/codex-rs/rollout-trace/README.md)要求使用录制时的同一可执行文件。manifest 不提供程序指纹。桌面程序与终端 CLI 可能不同，当前样本解析成功不保证其他版本兼容。
-- [响应记录实现](https://github.com/openai/codex/blob/main/codex-rs/rollout-trace/src/inference.rs)可保留输出项和用量。完整网络帧、响应头及服务端最终上下文超出首版范围。准备快照缺失时不从历史消息拼接。
-- 原始包和回放快照可能包含敏感内容。回放使用私有临时目录，结束后清理。启动前请确认有权读取对应目录中的追踪包。若已有 `~/.codex/langsmith_state_privacy.json`，查看器会尊重其中的线程限制。预览和复制均使用服务端脱敏后的内容，任意文本中的敏感信息仍可能漏掉。
-
-### 选型与已有经验
-
-| 选择 | 部署与开发代价 | 适用判断 |
-| --- | --- | --- |
-| **自建只读查看器** | 复用本机 Node 24 的 HTTP、SQLite 和 Zstandard 能力。前端用 TypeScript + React + Vite 构建，运行时只发静态文件。需要维护原生数据读取器和树形界面 | 首选。正好支持请求原文、续传、代码执行和按需读取大对象 |
-| [Arize Phoenix](https://arize.com/docs/phoenix/self-hosting/deployment-options/docker) | 可单容器启动，自带追踪界面。仍需把 Codex 原生数据转成它能消费的 Span，并处理大正文和专有视图 | 如果优先尽快用上现成的通用追踪和评测，这是备选。可后续从本地查看器导出给它 |
-| [Langfuse 自托管](https://langfuse.com/self-hosting) | Web、Worker、PostgreSQL、ClickHouse、Redis 或 Valkey、对象存储等 | 多人协作、统一评测和长期分析有价值。单机排查调用时维护成本偏高 |
+Start with the [Codex adapter](./server/codex.ts), [bundle reader](./server/bundle.ts), [SQLite index](./server/store.ts) and [React UI](./web/main.tsx). The [design document](./本地Agent追踪系统设计方案.md) covers data sources, request-to-tool links and validation in Chinese.
