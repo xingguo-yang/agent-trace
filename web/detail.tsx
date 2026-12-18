@@ -403,23 +403,6 @@ export function Detail({
         {s.agent} · 本地索引 ·{" "}
         {n.capture === "metadata" ? "仅元数据" : n.kind === "session" ? "会话汇总" : "按需读取"}
       </div>
-      {!!n.traceId && (
-        <details className="apiInfo">
-          <summary>OTel 追踪属性</summary>
-          <pre>
-            {JSON.stringify(
-              {
-                trace_id: n.traceId,
-                span_id: n.spanId,
-                parent_span_id: n.parentSpanId,
-                attributes: n.attributes,
-              },
-              null,
-              2,
-            )}
-          </pre>
-        </details>
-      )}
     </>
   );
 }

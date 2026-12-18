@@ -102,7 +102,8 @@ function Json({
 function Prose({ text }: { text: string }) {
   return (
     <div className="markdown">
-      <Markdown skipHtml disallowedElements={["img", "a", "audio", "video", "iframe"]} unwrapDisallowed>
+      {/* Keep prompt tags and their contents as escaped text, including whole HTML blocks. */}
+      <Markdown disallowedElements={["img", "a", "audio", "video", "iframe"]} unwrapDisallowed>
         {text}
       </Markdown>
     </div>

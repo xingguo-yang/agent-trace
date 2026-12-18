@@ -41,6 +41,8 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
       { type: "input_text", text: "请先**核对参数**。" + "使用项目默认配置。".repeat(30) + "末尾标记" },
     ],
   });
+  const context = '<openviking-context>\n记忆正文\n<img src="test">\n</openviking-context>';
+  history.input.push({ role: "developer", content: [{ type: "input_text", text: context }] });
   data.write("prep", history);
   const older = Date.now() - 3600000;
   const rows = Array.from({ length: 60 }, (_, i) =>
@@ -206,7 +208,13 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
   assert.match(copied, /末尾标记/);
   assert.match(copied, /要运行的命令/);
   assert.match(copied, /start: SCRIPT/);
-  const developer = panel.locator(".fold > summary").filter({ hasText: "开发者" });
+  assert.equal(await page.getByText("OTel 追踪属性").count(), 0);
+  const memory = panel.locator(".fold").filter({ hasText: "<openviking-context>" });
+  await memory.locator("summary").click();
+  assert.equal(await memory.locator(".markdown").innerText(), context);
+  assert.equal(await memory.locator("img").count(), 0);
+  await memory.locator("summary").click();
+  const developer = panel.locator(".fold > summary").filter({ hasText: "核对参数" });
   await developer.press("Enter");
   await see(".fold .markdown strong", "核对参数");
   const batch = panel.locator(".fold").filter({ hasText: "2 个工具 · runtime" });
