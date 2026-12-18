@@ -79,8 +79,15 @@ export function Icon({ n }: { n: NodeInfo }) {
   );
 }
 
+function usageWarning(n: NodeInfo) {
+  const { models, usage } = n.metrics;
+  const complete = usage.summary?.complete;
+  return complete != null && complete < models ? `统计不完整（${complete}/${models}）` : "";
+}
+
 function Metrics({ n }: { n: NodeInfo }) {
   const u = n.metrics.usage;
+  const warning = usageWarning(n);
   const tokens = (x: number | null) => (x == null ? "—" : num(x) + " tokens");
   const entries: [string, string][] = [[n.kind === "session" ? "累计耗时" : "耗时", duration(n.duration)]];
   if (n.kind === "tool") {
@@ -107,6 +114,11 @@ function Metrics({ n }: { n: NodeInfo }) {
           <strong>{v}</strong>
         </span>
       ))}
+      {warning && (
+        <span className="usageWarning" title="完整记录用量的模型调用数 / 总调用数。各项只累加已知值，命中率只计输入和缓存均已知的调用。">
+          {warning}
+        </span>
+      )}
     </div>
   );
 }
@@ -215,6 +227,7 @@ function Rows({ n, items, mode, pick }: { n: NodeInfo; items: NodeInfo[]; mode: 
           const { usage: u, models, tools } = item.metrics;
           const title = session && !item.subtask ? "第 " + item.index + " 轮 · " + item.name : label(item);
           const fail = hasFailure(item);
+          const warning = session && usageWarning(item);
           return (
             <Fragment key={item.id}>
               <button className="detailRow" title={title + " · " + status(item)} onClick={() => pick(item)}>
@@ -223,6 +236,7 @@ function Rows({ n, items, mode, pick }: { n: NodeInfo; items: NodeInfo[]; mode: 
                 >
                   <Icon n={item} />
                   <span className="title">{title}</span>
+                  {warning && <span className="usageWarning">{warning}</span>}
                   {fail && (
                     <span className="dot error" aria-label={session ? "含失败记录" : status(item)} />
                   )}

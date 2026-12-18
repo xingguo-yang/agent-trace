@@ -77,7 +77,7 @@ const adapter = new Codex({
   since,
   privacy: join(homedir(), ".codex/langsmith_state_privacy.json"),
 });
-const key = hash("v2", adapter.origin, binaries, since, direct);
+const key = hash("v3", adapter.origin, binaries, since, direct);
 const config = hash(import.meta.dirname, realpathSync(home), homedir(), key, !!v.metadata);
 const launch = join(home, "open" + (port === 4319 ? "" : "-" + port) + ".html");
 

@@ -1,6 +1,12 @@
 export type Role =
   "request" | "prepared" | "response" | "invocation" | "result" | "turn_input" | "turn_output";
-export type Usage = { input: number | null; output: number | null; cached: number | null };
+export type Usage = {
+  input: number | null;
+  output: number | null;
+  cached: number | null;
+  // Only aggregates carry coverage and the matched sample for the cache rate.
+  summary?: { complete: number; pairedInput: number; pairedCached: number };
+};
 export type InputSummary = {
   count: number | null;
   incremental: boolean;
@@ -91,13 +97,24 @@ export function emptyMetrics(): Metrics {
 }
 export function aggregate(rows: NodeInfo[]) {
   const m = emptyMetrics();
+  const summary = { complete: 0, pairedInput: 0, pairedCached: 0 };
+  m.usage.summary = summary;
   for (const row of rows) {
     const v = row.metrics;
     if (v.models) {
+      const u = v.usage;
       for (const key of ["input", "output", "cached"] as const) {
-        const a = m.usage[key],
-          b = v.usage[key];
-        m.usage[key] = m.models === 0 ? b : a == null || b == null ? null : a + b;
+        const value = u[key];
+        if (value != null) m.usage[key] = (m.usage[key] ?? 0) + value;
+      }
+      if (u.summary) {
+        summary.complete += u.summary.complete;
+        summary.pairedInput += u.summary.pairedInput;
+        summary.pairedCached += u.summary.pairedCached;
+      } else if (u.input != null && u.cached != null) {
+        summary.pairedInput += u.input;
+        summary.pairedCached += u.cached;
+        if (u.output != null) summary.complete++;
       }
     }
     m.models += v.models;
@@ -108,7 +125,9 @@ export function aggregate(rows: NodeInfo[]) {
   return m;
 }
 export function rate(u: Usage) {
-  return u.input && u.input > 0 && u.cached != null
-    ? Number(((u.cached / u.input) * 100).toFixed(2)) + "%"
+  const input = u.summary?.pairedInput ?? u.input;
+  const cached = u.summary?.pairedCached ?? u.cached;
+  return input != null && input > 0 && cached != null
+    ? Number(((cached / input) * 100).toFixed(2)) + "%"
     : "—";
 }

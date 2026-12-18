@@ -535,6 +535,11 @@ h1 {
   gap: 6px;
   align-items: center;
 }
+.usageWarning {
+  color: var(--amber);
+  white-space: nowrap;
+  font-size: 12px;
+}
 .metric strong {
   color: #263941;
   font-weight: 550;

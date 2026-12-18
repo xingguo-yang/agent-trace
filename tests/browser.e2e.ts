@@ -296,6 +296,15 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
   await click(".session .branchSelect", "候选人搜索排序");
   await see(".exchange", "定位同分排序 t1");
   assert.equal(await search.inputValue(), "候选人搜索排序");
+  delete res.token_usage;
+  data.write("res2", res);
+  await see(".metrics .usageWarning", "统计不完整（1/2）");
+  await see(".metrics", "2,048");
+  await see(".detailRow .usageWarning", "统计不完整（1/2）");
+  await click(".exchange button", "第 1 轮");
+  await see(".breakdownHeader", "1 次命令失败");
+  await see(".metrics .usageWarning", "统计不完整（1/2）");
+  await see(".metrics", "75%");
   await page.goto("about:blank");
   await stop();
   server = run(["--metadata"]);

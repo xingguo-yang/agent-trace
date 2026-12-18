@@ -20,7 +20,7 @@ import { protect } from "../server/model.ts";
 import { PayloadReader } from "../server/bundle.ts";
 import { Store } from "../server/store.ts";
 import { viewer } from "../server/http.ts";
-import { rate } from "../shared.ts";
+import { aggregate, rate } from "../shared.ts";
 import { Codex } from "../server/codex.ts";
 
 const signal = new AbortController().signal;
@@ -304,6 +304,38 @@ test("用量缺失时独立处理，子工具根据代码单元挂载", (t) => {
     u = b.turns[0].node.metrics.usage;
   assert.equal(b.spans[1].node.parentSpanId, b.spans[0].node.spanId);
   assert.equal(u.input, 4688);
-  assert.equal(rate(u), "—");
+  assert.equal(u.cached, 1920);
+  assert.equal(u.summary?.complete, 1);
+  assert.equal(rate(u), "72.73%");
   assert.equal(b.turns[0].node.duration, 6900);
+});
+
+test("轮次与会话累加已知用量，按模型调用统计覆盖数，保留零值", (t) => {
+  const { build } = setup(t);
+  const batch = build();
+  const [a, b] = batch.spans.map((s) => s.node).filter((n) => n.kind === "model");
+  const turn = (calls: typeof batch.spans[number]["node"][]) => ({
+    ...batch.turns[0].node,
+    metrics: aggregate(calls),
+  });
+  b.metrics.usage = { input: null, output: null, cached: null };
+  const missing = turn([b]);
+  assert.equal(missing.metrics.usage.input, null);
+  assert.equal(rate(missing.metrics.usage), "—");
+  const partial = turn([b, a]);
+  assert.equal(partial.metrics.usage.input, 2048);
+  assert.equal(partial.metrics.usage.output, 81);
+  assert.equal(partial.metrics.usage.cached, 1536);
+  assert.equal(partial.metrics.usage.summary?.complete, 1);
+  assert.equal(rate(partial.metrics.usage), "75%");
+  a.metrics.usage = { input: 1024, output: 0, cached: 0 };
+  const full = turn([a]);
+  assert.equal(rate(full.metrics.usage), "0%");
+  const session = aggregate([partial, missing, full, turn([])]);
+  assert.equal(session.models, 4);
+  assert.equal(session.usage.summary?.complete, 2);
+  assert.equal(session.usage.input, 3072);
+  assert.equal(session.usage.output, 81);
+  assert.equal(session.usage.cached, 1536);
+  assert.equal(rate(session.usage), "50%");
 });
