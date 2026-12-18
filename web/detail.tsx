@@ -1,3 +1,4 @@
+import { count, language, locale, nodeName, tr, turnLabel } from "./i18n.ts";
 import { Fragment, useState } from "react";
 import {
   ArrowLeftRight,
@@ -15,14 +16,14 @@ import { rate } from "../shared.ts";
 import { Panel, Switch } from "./payload.tsx";
 import type { Mode } from "./payload.tsx";
 
-const linkLabels = {
-  trigger: ["触发工具", "触发请求"],
-  delivery: ["结果回传", "输入来自"],
-  previous: ["下一请求", "上一请求"],
-  nested: ["内部调用", "所属调用"],
-  poll: ["读取结果", "原命令"],
-};
-export const label = (n: NodeInfo) => n.name + (n.kind === "model" && n.index ? " #" + n.index : "");
+const linkLabels = () => ({
+  trigger: [tr("触发工具"), tr("触发请求")],
+  delivery: [tr("结果回传"), tr("输入来自")],
+  previous: [tr("下一请求"), tr("上一请求")],
+  nested: [tr("内部调用"), tr("所属调用")],
+  poll: [tr("读取结果"), tr("原命令")],
+});
+export const label = (n: NodeInfo) => nodeName(n) + (n.kind === "model" && n.index ? " #" + n.index : "");
 export const duration = (ms: number | null) => {
   if (ms == null) return "—";
   if (ms < 1000) return ms + " ms";
@@ -31,6 +32,7 @@ export const duration = (ms: number | null) => {
     seconds = total % 60,
     minutes = Math.floor(total / 60) % 60,
     hours = Math.floor(total / 3600);
+  if (language === "en") return (hours ? hours + "h " : "") + minutes + "m " + seconds + "s";
   const tail = String(minutes).padStart(2, "0") + "分" + String(seconds).padStart(2, "0") + "秒";
   return hours
     ? hours + "小时" + tail
@@ -42,22 +44,24 @@ export function status(n: NodeInfo) {
   if (n.command)
     return (
       (
-        { success: "命令成功", failed: "命令失败", running: "运行中", cancelled: "已取消" } as Record<
-          string,
-          string
-        >
-      )[n.command] || "命令结果未知"
+        {
+          success: tr("命令成功"),
+          failed: tr("命令失败"),
+          running: tr("运行中"),
+          cancelled: tr("已取消"),
+        } as Record<string, string>
+      )[n.command] || tr("命令结果未知")
     );
   return (
     (
       {
-        completed: "已完成",
-        running: "运行中",
-        cancelled: "已取消",
-        interrupted: "已中断",
-        failed: n.kind === "tool" ? "工具调用失败" : "失败",
+        completed: tr("已完成"),
+        running: tr("运行中"),
+        cancelled: tr("已取消"),
+        interrupted: tr("已中断"),
+        failed: n.kind === "tool" ? tr("工具调用失败") : tr("失败"),
       } as Record<string, string>
-    )[n.status] || "状态未知"
+    )[n.status] || tr("状态未知")
   );
 }
 export function Icon({ n }: { n: NodeInfo }) {
@@ -82,40 +86,50 @@ export function Icon({ n }: { n: NodeInfo }) {
 function usageWarning(n: NodeInfo) {
   const { models, usage } = n.metrics;
   const complete = usage.summary?.complete;
-  return complete != null && complete < models ? `统计不完整（${complete}/${models}）` : "";
+  return complete != null && complete < models
+    ? language === "zh"
+      ? `统计不完整（${complete}/${models}）`
+      : `Partial usage (${complete}/${models})`
+    : "";
 }
 
 function Metrics({ n }: { n: NodeInfo }) {
   const u = n.metrics.usage;
   const warning = usageWarning(n);
   const tokens = (x: number | null) => (x == null ? "—" : num(x) + " tokens");
-  const entries: [string, string][] = [[n.kind === "session" ? "累计耗时" : "耗时", duration(n.duration)]];
+  const entries: [string, string][] = [
+    [n.kind === "session" ? tr("累计耗时") : tr("耗时"), duration(n.duration)],
+  ];
   if (n.kind === "tool") {
-    const source = n.links?.find(
-      (x) => !x.outgoing && (x.relation === "nested" || x.relation === "trigger"),
-    );
-    if (source) entries.push(["调用类型", source.relation === "nested" ? "内部工具" : "模型发起"]);
-    if (n.command) entries.push(["工具调用", n.status === "completed" ? "已完成" : n.status]);
-    if (n.exitCode != null) entries.push([n.command ? "退出码" : "原命令退出码", String(n.exitCode)]);
+    const source = n.links?.find((x) => !x.outgoing && (x.relation === "nested" || x.relation === "trigger"));
+    if (source)
+      entries.push([tr("调用类型"), source.relation === "nested" ? tr("内部工具") : tr("模型发起")]);
+    if (n.command) entries.push([tr("工具调用"), status({ ...n, command: undefined })]);
+    if (n.exitCode != null) entries.push([n.command ? tr("退出码") : tr("原命令退出码"), String(n.exitCode)]);
   } else if (n.kind !== "compaction") {
     entries.push(
-      ["输入", tokens(u.input)],
-      ["输出", tokens(u.output)],
-      ["缓存命中", tokens(u.cached)],
-      ["缓存命中率", rate(u)],
+      [tr("输入"), tokens(u.input)],
+      [tr("输出"), tokens(u.output)],
+      [tr("缓存命中"), tokens(u.cached)],
+      [tr("缓存命中率"), rate(u)],
     );
   }
   return (
     <div className="metrics">
       {entries.map(([k, v], i) => (
-        <span key={k} className={"metric " + (k === "缓存命中率" ? "rate" : "")}>
+        <span key={k} className={"metric " + (k === tr("缓存命中率") ? "rate" : "")}>
           {!i && <Clock3 />}
           {k}
           <strong>{v}</strong>
         </span>
       ))}
       {warning && (
-        <span className="usageWarning" title="完整记录用量的模型调用数 / 总调用数。各项只累加已知值，命中率只计输入和缓存均已知的调用。">
+        <span
+          className="usageWarning"
+          title={tr(
+            "完整记录用量的模型调用数 / 总调用数。各项只累加已知值，命中率只计输入和缓存均已知的调用。",
+          )}
+        >
           {warning}
         </span>
       )}
@@ -137,19 +151,21 @@ function Timeline({ tree, n, pick }: { tree: Tree; n: NodeInfo; pick: Pick }) {
   return (
     <section className="timeline">
       <div className="timeLabel">
-        <strong>本轮耗时　{duration(t.duration)}</strong>
+        <strong>
+          {tr("本轮耗时")}　{duration(t.duration)}
+        </strong>
         <span className="legend">
           <b />
-          模型
+          {tr("模型")}
         </span>
         <span className="legend">
           <b />
-          工具
+          {tr("工具")}
         </span>
         {calls.some(bad) && (
           <span className="legend">
             <b style={{ background: "#dc806c" }} />
-            失败
+            {tr("失败")}
           </span>
         )}
       </div>
@@ -194,30 +210,46 @@ function Rows({ n, items, mode, pick }: { n: NodeInfo; items: NodeInfo[]; mode: 
   return (
     <section className="breakdown">
       <div className="breakdownHeader">
-        <h2>{session ? "轮次" : "调用"}明细</h2>
-        {session && <span>{(n as Session).turnCount} 轮</span>}
-        <span>{m.models} 次模型调用</span>
-        <span>{m.tools} 次工具调用</span>
-        {!!m.commandFailures && <span className="failures">{m.commandFailures} 次命令失败</span>}
-        {!!m.failures && <span className="failures">{m.failures} 次调用失败</span>}
+        <h2>{session ? tr("轮次明细") : tr("调用明细")}</h2>
+        {session && <span>{count((n as Session).turnCount, "轮", "turn")}</span>}
+        <span>{count(m.models, "次模型调用", "model call")}</span>
+        <span>{count(m.tools, "次工具调用", "tool call")}</span>
+        {!!m.commandFailures && (
+          <span className="failures">{count(m.commandFailures, "次命令失败", "failed command")}</span>
+        )}
+        {!!m.failures && <span className="failures">{count(m.failures, "次调用失败", "failed call")}</span>}
         {(!!failureCount || failedOnly) && (
-          <button className="failureFilter" aria-pressed={failedOnly} onClick={() => setFailedOnly(!failedOnly)}>
-            {failedOnly ? "查看全部" : "只看失败（" + failureCount + "）"}
+          <button
+            className="failureFilter"
+            aria-pressed={failedOnly}
+            onClick={() => setFailedOnly(!failedOnly)}
+          >
+            {failedOnly
+              ? tr("查看全部")
+              : language === "zh"
+                ? "只看失败（" + failureCount + "）"
+                : "Failures (" + failureCount + ")"}
           </button>
         )}
         {!session && n.capture !== "metadata" && (
           <button className="expandIO" aria-expanded={show} onClick={() => set(!show)}>
-            {show ? "收起" : "展开"}各次输入输出
+            {language === "zh"
+              ? show
+                ? "收起各次输入输出"
+                : "展开各次输入输出"
+              : show
+                ? "Hide inputs and outputs"
+                : "Show inputs and outputs"}
             <ChevronRight />
           </button>
         )}
       </div>
       <div className="breakdownList">
         <div className="detailRow">
-          <span>{session ? "轮次" : "调用"}</span>
-          <span className="detailSub">{session ? "模型 / 工具" : "执行时间"}</span>
-          <span>耗时</span>
-          {["输入 Token", "输出 Token", "缓存命中率"].map((x) => (
+          <span>{session ? tr("轮次") : tr("调用")}</span>
+          <span className="detailSub">{session ? tr("模型 / 工具") : tr("执行时间")}</span>
+          <span>{tr("耗时")}</span>
+          {[tr("输入 Token"), tr("输出 Token"), tr("缓存命中率")].map((x) => (
             <span className="detailUsage" key={x}>
               {x}
             </span>
@@ -225,7 +257,8 @@ function Rows({ n, items, mode, pick }: { n: NodeInfo; items: NodeInfo[]; mode: 
         </div>
         {visibleItems.map((item) => {
           const { usage: u, models, tools } = item.metrics;
-          const title = session && !item.subtask ? "第 " + item.index + " 轮 · " + item.name : label(item);
+          const title =
+            session && !item.subtask ? turnLabel(item.index) + " · " + nodeName(item) : label(item);
           const fail = hasFailure(item);
           const warning = session && usageWarning(item);
           return (
@@ -238,13 +271,13 @@ function Rows({ n, items, mode, pick }: { n: NodeInfo; items: NodeInfo[]; mode: 
                   <span className="title">{title}</span>
                   {warning && <span className="usageWarning">{warning}</span>}
                   {fail && (
-                    <span className="dot error" aria-label={session ? "含失败记录" : status(item)} />
+                    <span className="dot error" aria-label={session ? tr("含失败记录") : status(item)} />
                   )}
                 </span>
                 <span className="detailSub">
                   {session ? (
                     <span className="childLabel">
-                      {models} 次 / {tools} 次
+                      {language === "zh" ? `${models} 次 / ${tools} 次` : `${models} / ${tools}`}
                     </span>
                   ) : (
                     <span className="miniTrack">
@@ -267,7 +300,7 @@ function Rows({ n, items, mode, pick }: { n: NodeInfo; items: NodeInfo[]; mode: 
             </Fragment>
           );
         })}
-        {failedOnly && !visibleItems.length && <p className="empty">当前没有失败记录</p>}
+        {failedOnly && !visibleItems.length && <p className="empty">{tr("当前没有失败记录")}</p>}
       </div>
     </section>
   );
@@ -298,11 +331,12 @@ export function Detail({
   const paired = session && mode === "md";
   const visibleTurns = turns.filter((t) => !t.subtask);
   const title = status(n);
+  const state = n.command ?? n.status;
   const tone = bad(n)
     ? "error"
-    : title === "运行中"
+    : state === "running"
       ? "running"
-      : title.includes("未知") || title === "已取消"
+      : !["completed", "success", "interrupted"].includes(state)
         ? "neutral"
         : "";
   return (
@@ -312,22 +346,22 @@ export function Detail({
           <>
             {s.agent}
             <ChevronRight />
-            {s.backgroundTask ? "后台会话" : "会话"}
+            {s.backgroundTask ? tr("后台会话") : tr("会话")}
           </>
         ) : (
-          <button onClick={() => pick(s)}>{s.name}</button>
+          <button onClick={() => pick(s)}>{nodeName(s)}</button>
         )}
         {!session && tree && (
           <>
             <ChevronRight />
             <button onClick={() => pick(tree.root)}>
-              {tree.root.subtask ? "子任务" : turnIndex ? "第 " + turnIndex + " 轮" : "轮次"}
-              {!group && " · " + tree.root.name}
+              {tree.root.subtask ? tr("子任务") : turnIndex ? turnLabel(turnIndex) : tr("轮次")}
+              {!group && " · " + nodeName(tree.root)}
             </button>
           </>
         )}
         <ChevronRight />
-        {new Date(n.start).toLocaleString("zh-CN", { hour12: false })}
+        {new Date(n.start).toLocaleString(locale(), { hour12: false })}
       </div>
       <div className="headline">
         <Icon n={n} />
@@ -343,7 +377,7 @@ export function Detail({
             options={[
               ["md", "Markdown"],
               ["json", "JSON"],
-              ["plain", "纯文本"],
+              ["plain", tr("纯文本")],
             ]}
           />
         )}
@@ -362,12 +396,12 @@ export function Detail({
                   mode={mode}
                   rounds={[turn]}
                   pick={pick}
-                  heading={"第 " + turn.index + " 轮 · " + (input ? "输入" : "输出")}
+                  heading={turnLabel(turn.index) + " · " + (input ? tr("输入") : tr("输出"))}
                 />
               ))}
             </div>
           ))}
-          {!visibleTurns.length && <p className="empty">暂无轮次内容</p>}
+          {!visibleTurns.length && <p className="empty">{tr("暂无轮次内容")}</p>}
         </div>
       ) : (
         <div className={"panes" + (group ? " summaryPanes" : "")}>
@@ -386,12 +420,12 @@ export function Detail({
       {group && <Rows n={n} mode={mode} pick={pick} items={session ? turns : (tree?.nodes ?? [])} />}
       {!!n.links?.length && (
         <div className="links">
-          <h2>关联调用</h2>
+          <h2>{tr("关联调用")}</h2>
           {n.links.map((x) => (
             <button className="link" key={x.relation + x.id} onClick={() => jump(x.turnId, x.id)}>
               {x.relation === "poll" && x.outgoing && x.final
-                ? "最终结果"
-                : linkLabels[x.relation][x.outgoing ? 0 : 1]}{" "}
+                ? tr("最终结果")
+                : linkLabels()[x.relation][x.outgoing ? 0 : 1]}{" "}
               <strong>{x.name}</strong>
               <ChevronRight />
             </button>
@@ -400,8 +434,8 @@ export function Detail({
       )}
       <div className="source">
         <Database />
-        {s.agent} · 本地索引 ·{" "}
-        {n.capture === "metadata" ? "仅元数据" : n.kind === "session" ? "会话汇总" : "按需读取"}
+        {s.agent} · {tr("本地索引")} ·{" "}
+        {n.capture === "metadata" ? tr("仅元数据") : n.kind === "session" ? tr("会话汇总") : tr("按需读取")}
       </div>
     </>
   );

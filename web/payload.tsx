@@ -1,3 +1,4 @@
+import { count, language, localize, tr, turnLabel } from "./i18n.ts";
 import { useEffect, useRef, useState } from "react";
 import { Definitions, toolGroups } from "./definitions.tsx";
 import { Check, ChevronRight, Copy, Info } from "lucide-react";
@@ -70,7 +71,7 @@ function Json({
           …{close}
           {end}{" "}
           <span className="count">
-            {keys.length} {arr ? "项" : "个字段"}
+            {arr ? count(keys.length, "项", "item") : count(keys.length, "个字段", "field")}
           </span>
         </span>
       </summary>
@@ -86,7 +87,9 @@ function Json({
           ))}
           {limit < keys.length && (
             <button className="more" onClick={() => set(limit + 100)}>
-              继续展开（剩余 {keys.length - limit} 项）
+              {language === "zh"
+                ? `继续展开（剩余 ${keys.length - limit} 项）`
+                : `Show more (${keys.length - limit} left)`}
             </button>
           )}
         </div>
@@ -119,37 +122,41 @@ type Section = {
   tools?: unknown[];
   groups?: ReturnType<typeof toolGroups>;
 };
-const roles: Record<string, string> = {
-  assistant: "助手",
-  user: "用户",
-  developer: "开发者",
-  system: "系统",
-  tool: "工具",
-};
+const roleNames = (): Record<string, string> => ({
+  assistant: tr("助手"),
+  user: tr("用户"),
+  developer: tr("开发者"),
+  system: tr("系统"),
+  tool: tr("工具"),
+});
 
 // Build the display and the clipboard text from the same redacted payload.
 function sections(value: any): Section[] {
   const entries: Section[] = [];
+  const roles = roleNames();
   const seen = new Set<string>();
   function definitions(tools: unknown) {
     if (!Array.isArray(tools) || !tools.length) return;
     const groups = toolGroups(tools, seen);
-    const count = groups.reduce((total, g) => total + g.tools.length, 0);
+    const toolCount = groups.reduce((total, g) => total + g.tools.length, 0);
     const names = groups.map((g) => g.name).filter(Boolean);
     entries.push({
-      label: "工具定义",
+      label: tr("工具定义"),
       kind: "tool",
       tools,
       groups,
-      content: count ? count + " 个工具" + (names.length ? " · " + names.join("、") : "") : "定义结构未知",
+      content: toolCount
+        ? count(toolCount, "个工具", "tool") +
+          (names.length ? " · " + names.join(language === "zh" ? "、" : ", ") : "")
+        : tr("定义结构未知"),
     });
   }
   const instructions = value?.base_instructions?.text ?? value?.base_instructions ?? value?.instructions;
-  if (instructions) entries.push({ label: "系统指令", kind: "system", content: text(instructions) });
+  if (instructions) entries.push({ label: tr("系统指令"), kind: "system", content: text(instructions) });
   definitions(value?.tools);
   const items = Array.isArray(value) ? value : (value?.input ?? value?.output_items);
   if (!Array.isArray(items)) {
-    if (typeof items === "string") entries.push({ label: "用户", kind: "user", content: items });
+    if (typeof items === "string") entries.push({ label: tr("用户"), kind: "user", content: items });
     return entries;
   }
   for (const m of items) {
@@ -159,7 +166,9 @@ function sections(value: any): Section[] {
     }
     if (m?.role && m.content != null) {
       const content = Array.isArray(m.content)
-        ? m.content.map((p: any) => p?.text ?? (p?.type === "input_image" ? "[图片]" : text(p))).join("\n")
+        ? m.content
+            .map((p: any) => p?.text ?? (p?.type === "input_image" ? tr("[图片]") : text(p)))
+            .join("\n")
         : text(m.content);
       const known = Object.hasOwn(roles, m.role);
       entries.push({
@@ -171,8 +180,8 @@ function sections(value: any): Section[] {
       entries.push({
         label:
           m?.type === "function_call_output" || m?.type === "custom_tool_call_output"
-            ? "工具结果"
-            : String(m?.name || m?.type || "内容"),
+            ? tr("工具结果")
+            : String(m?.name || m?.type || tr("内容")),
         kind: "tool",
         content: text(m?.output ?? m?.arguments ?? m?.input ?? m),
       });
@@ -232,7 +241,7 @@ function Readable({ value, n }: { value: any; n: NodeInfo }) {
     return (
       <div className="empty">
         {Array.isArray(value?.input ?? value?.output_items) ? (
-          "没有记录到消息项"
+          tr("没有记录到消息项")
         ) : (
           <pre className="plain">{text(value)}</pre>
         )}
@@ -249,17 +258,26 @@ function copyMarkdown(value: unknown, fallback: string) {
     : fallback;
 }
 function formatSummary(x: InputSummary, prepared: boolean) {
-  const scope = prepared ? "发送前上下文" : x.incremental ? "增量请求" : "本次请求";
-  const count = x.count === null ? "" : " · " + x.count + " 项输入";
+  const scope = prepared ? tr("发送前上下文") : x.incremental ? tr("增量请求") : tr("本次请求");
+  const inputs = x.count === null ? "" : " · " + count(x.count, "项输入", "input item");
   const definitions = {
-    unknown: "工具定义未知",
-    empty: "工具定义列表为空",
-    absent: prepared ? "快照未携带工具定义" : "本次未携带工具定义",
-    present: (x.namespaces ? x.namespaces + " 个命名空间，" : "") + x.tools + " 个工具定义（去重）",
+    unknown: tr("工具定义未知"),
+    empty: tr("工具定义列表为空"),
+    absent: prepared ? tr("快照未携带工具定义") : tr("本次未携带工具定义"),
+    present:
+      (x.namespaces
+        ? count(x.namespaces, "个命名空间", "namespace") + (language === "zh" ? "，" : ", ")
+        : "") + count(x.tools, "个工具定义（去重）", "unique tool"),
   };
-  return scope + count + " · " + definitions[x.definitions];
+  return scope + inputs + " · " + definitions[x.definitions];
 }
-const titles = { turn: "本轮", model: "模型", tool: "工具", compaction: "压缩", session: "会话" };
+const titles = () => ({
+  turn: tr("本轮"),
+  model: tr("模型"),
+  tool: tr("工具"),
+  compaction: tr("压缩"),
+  session: tr("会话"),
+});
 function getRole(n: NodeInfo, input: boolean, prepared: boolean): Role {
   if (n.kind === "tool") return input ? "invocation" : "result";
   if (n.kind === "turn" || n.kind === "session") return input ? "turn_input" : "turn_output";
@@ -354,12 +372,14 @@ export function Panel({
   const value = rounds
     ? data?.map((p, i) => ({ turn: rounds[i].index, [input ? "input" : "output"]: p.value ?? null }))
     : data?.[0]?.value;
-  const title = heading ?? titles[n.kind] + (input ? "输入" : "输出");
+  const title =
+    heading ??
+    titles()[n.kind] + (language === "zh" ? (input ? tr("输入") : tr("输出")) : input ? " input" : " output");
   const summary = n.inputs?.[role];
   const notes: string[] = [];
-  if (data?.some((p) => p.redacted)) notes.push("已脱敏");
+  if (data?.some((p) => p.redacted)) notes.push(tr("已脱敏"));
   if (data?.some((p) => p.capture === "partial"))
-    notes.push(data.find((p) => p.capture === "partial")?.note || "部分采集");
+    notes.push(localize(data.find((p) => p.capture === "partial")?.note) || tr("部分采集"));
   if (!inline && summary && valid) notes.push(formatSummary(summary, prep));
   if (
     !inline &&
@@ -368,21 +388,27 @@ export function Panel({
     summary?.definitions === "absent" &&
     n.inputs?.prepared?.definitions === "present"
   )
-    notes.push("可在“历史输入”查看工具定义");
+    notes.push(tr("可在“历史输入”查看工具定义"));
   if (
     !inline &&
     !prep &&
     summary?.incremental &&
     !n.links?.some((x) => x.relation === "previous" && !x.outgoing)
   )
-    notes.push("未找到唯一的前序请求");
-  if (!inline && mode === "plain" && valid) notes.push("已重新序列化");
+    notes.push(tr("未找到唯一的前序请求"));
+  if (!inline && mode === "plain" && valid) notes.push(tr("已重新序列化"));
   if (!input && n.command && n.links?.some((x) => x.relation === "poll" && x.outgoing && x.final))
-    notes.push("此处保留首次调用的输出，点击“最终结果”查看后续返回。");
+    notes.push(tr("此处保留首次调用的输出，点击“最终结果”查看后续返回。"));
   if (!input && n.links?.some((x) => x.relation === "poll" && !x.outgoing))
-    notes.push("退出码属于原命令，读取结果不重复计入命令失败。");
+    notes.push(tr("退出码属于原命令，读取结果不重复计入命令失败。"));
   const badge =
-    n.capture === "metadata" ? "仅元数据" : n.kind === "tool" ? (input ? "实际参数" : "运行结果") : "";
+    n.capture === "metadata"
+      ? tr("仅元数据")
+      : n.kind === "tool"
+        ? input
+          ? tr("实际参数")
+          : tr("运行结果")
+        : "";
   const onCopy = async () => {
     const target = element.current;
     try {
@@ -402,22 +428,23 @@ export function Panel({
     }
   };
   function render() {
-    if (!data) return <div className="loading">正在读取…</div>;
+    if (!data) return <div className="loading">{tr("正在读取…")}</div>;
     if (mode === "md" && rounds)
       return rounds.map((t, i) => (
         <section key={t.id} className="exchange">
           <button onClick={() => pick?.(t)}>
-            第 {t.index} 轮 · {input ? (t.backgroundTask ? "后台任务" : "用户") : "助手"} <ChevronRight />
+            {turnLabel(t.index)} · {input ? (t.backgroundTask ? tr("后台任务") : tr("用户")) : tr("助手")}{" "}
+            <ChevronRight />
           </button>
-          {data[i].redacted && <span className="muted small">已脱敏</span>}
+          {data[i].redacted && <span className="muted small">{tr("已脱敏")}</span>}
           {data[i].value !== undefined ? (
             <Readable n={n} value={data[i].value} />
           ) : (
-            <span className="muted">{data[i].note}</span>
+            <span className="muted">{localize(data[i].note)}</span>
           )}
         </section>
       ));
-    if (!valid) return <div className="empty">{data[0]?.note || "未采集正文"}</div>;
+    if (!valid) return <div className="empty">{localize(data[0]?.note || "未采集正文")}</div>;
     if (!rounds && data[0]?.preview) return <pre className="plain">{String(value)}</pre>;
     if (mode === "json")
       return (
@@ -446,7 +473,7 @@ export function Panel({
               className="infoHint"
               role="img"
               tabIndex={0}
-              aria-label="展示采集到的响应项和用量，未保留完整网络帧。"
+              aria-label={tr("展示采集到的响应项和用量，未保留完整网络帧。")}
             >
               <Info />
             </span>
@@ -460,8 +487,8 @@ export function Panel({
             <Switch
               current={tab}
               options={[
-                ["request", "本次输入"],
-                ["prepared", "历史输入"],
+                ["request", tr("本次输入")],
+                ["prepared", tr("历史输入")],
               ]}
               change={setTab}
             />
@@ -469,14 +496,14 @@ export function Panel({
         )}
         {copyStatus !== "idle" && (
           <span className={"copyFeedback" + (copyStatus === "failed" ? " error" : "")} role="status">
-            {copyStatus === "copied" ? "已复制" : "复制失败，已选中正文"}
+            {copyStatus === "copied" ? tr("已复制") : tr("复制失败，已选中正文")}
           </span>
         )}
         {valid && !refreshing && !data?.some((p) => p.preview) && (
           <button
             className="iconBtn"
-            title={copyStatus === "copied" ? "已复制" : "复制" + title}
-            aria-label={"复制" + title}
+            title={copyStatus === "copied" ? tr("已复制") : tr("复制") + title}
+            aria-label={tr("复制") + title}
             onClick={onCopy}
           >
             {copyStatus === "copied" ? <Check /> : <Copy />}

@@ -1,3 +1,4 @@
+import { systemMessage } from "../locale.ts";
 import { DatabaseSync } from "node:sqlite";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { aggregate } from "../shared.ts";
@@ -23,6 +24,10 @@ export class Store {
   db: DatabaseSync;
   constructor(file: string) {
     this.db = new DatabaseSync(file);
+    // Search both names of generated tasks without changing the stored index or custom titles.
+    this.db.function("task_english", { deterministic: true }, (task) =>
+      typeof task === "string" ? systemMessage(task, "en") : null,
+    );
     this.db.exec(`
     PRAGMA foreign_keys=ON;
     PRAGMA journal_mode=WAL;
@@ -91,9 +96,10 @@ export class Store {
     };
     db.exec("BEGIN IMMEDIATE");
     try {
-      db.prepare(
-        "INSERT INTO sources VALUES(?,?) ON CONFLICT(id) DO UPDATE SET source=excluded.source",
-      ).run(s.id, JSON.stringify(s));
+      db.prepare("INSERT INTO sources VALUES(?,?) ON CONFLICT(id) DO UPDATE SET source=excluded.source").run(
+        s.id,
+        JSON.stringify(s),
+      );
       db.prepare("INSERT OR IGNORE INTO sessions VALUES(?,?,0,?)").run(s.session, s.agent, s.title ?? null);
       // Atomic replacement, with deterministic public and internal keys.
       db.prepare("DELETE FROM turns WHERE source=?").run(s.id);
@@ -119,19 +125,27 @@ export class Store {
         `
       SELECT s.id FROM (${sessionInfo}) s
       WHERE s.updated IS NOT NULL AND (?='all' OR (s.task IS NOT NULL) = (?='background'))
-      AND (?='' OR s.agent LIKE ? ESCAPE '\\' OR s.title LIKE ? ESCAPE '\\' OR s.task LIKE ? ESCAPE '\\' OR EXISTS (
+      AND (?='' OR s.agent LIKE ? ESCAPE '\\' OR s.title LIKE ? ESCAPE '\\' OR s.task LIKE ? ESCAPE '\\'
+        OR task_english(s.task) LIKE ? ESCAPE '\\' OR EXISTS (
         SELECT 1 FROM turns t JOIN spans n ON n.turn=t.id WHERE t.session=s.id
         AND json_extract(n.data,'$.name') LIKE ? ESCAPE '\\'))
       ORDER BY s.updated DESC,s.id LIMIT ? OFFSET ?`,
       )
-      .all(scope, scope, query, pattern, pattern, pattern, pattern, pageSize + 1, offset);
+      .all(scope, scope, query, pattern, pattern, pattern, pattern, pattern, pageSize + 1, offset);
     const rows = hits.map((x) => this.session(String(x.id))!);
     if (query) {
       const find = this.db.prepare(`SELECT t.id turnId,n.id,json_extract(n.data,'$.name') name
       FROM turns t JOIN spans n ON n.turn=t.id WHERE t.session=?
       AND json_extract(n.data,'$.name') LIKE ? ESCAPE '\\' ORDER BY t.start,n.seq`);
       for (const row of rows)
-        if (![row.name, row.agent].some((x) => x.toLowerCase().includes(query.toLowerCase()))) {
+        if (
+          ![
+            row.name,
+            row.agent,
+            row.backgroundTask ?? "",
+            systemMessage(row.backgroundTask ?? "", "en"),
+          ].some((x) => x.toLowerCase().includes(query.toLowerCase()))
+        ) {
           row.matches = find
             .all(row.id, pattern)
             .map((m) => ({ turnId: String(m.turnId), id: String(m.id), name: String(m.name) }));
@@ -166,15 +180,14 @@ export class Store {
       agent: String(s.agent),
       lastActive: Number(s.updated),
       backgroundTask: s.task ? String(s.task) : undefined,
+      generatedName: !s.title && (!!s.task || !title),
       name: String(s.title || s.task || title || (top.length ? "未命名会话" : "子任务")),
       reason: first.reason,
       revision: hash(turns.map((t) => t.revision)),
       start: first.start,
       end: last.end,
       duration:
-        top.length && top.every((t) => t.duration !== null)
-          ? top.reduce((n, t) => n + t.duration!, 0)
-          : null,
+        top.length && top.every((t) => t.duration !== null) ? top.reduce((n, t) => n + t.duration!, 0) : null,
       status: top.some((t) => t.status === "running") ? "running" : last.status,
       capture: turns.every((t) => t.capture === "metadata") ? "metadata" : "available",
       roles: {},

@@ -17,7 +17,14 @@ test("重复启动只打开同配置实例，拒绝其他服务、不同配置�
     '#!/bin/sh\nprintf "%s" "$1" > "$HOME/opened"\n',
     { mode: 0o700 },
   );
-  const env = { ...process.env, HOME: dir, PATH: dir, TRACE_CODEX_V2: "", TRACE_CODEX_V3: "" };
+  const env = {
+    ...process.env,
+    LC_ALL: "zh_CN.UTF-8",
+    HOME: dir,
+    PATH: dir,
+    TRACE_CODEX_V2: "",
+    TRACE_CODEX_V3: "",
+  };
   const requests: string[] = [];
   const other = createServer((req, res) => {
     requests.push(JSON.stringify([req.method, req.url, req.headers]));
@@ -76,6 +83,10 @@ test("重复启动只打开同配置实例，拒绝其他服务、不同配置�
     assert.equal(plain.code, 0);
     assert.match(plain.output, /复用现有服务/);
     assert.equal(existsSync(opened), false);
+    const english = await run("--lang", "en");
+    assert.equal(english.code, 0);
+    assert.match(english.output, /Reusing the running trace viewer/);
+    assert.doesNotMatch(english.output, /\p{Script=Han}/u);
     const reuse = await run("--open");
     assert.equal(reuse.code, 0);
     assert.equal(readFileSync(opened, "utf8"), page);

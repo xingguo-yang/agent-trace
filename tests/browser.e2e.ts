@@ -84,7 +84,7 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
   });
   const browser = await chromium.launch({ channel: process.env.TRACE_BROWSER || "chrome", headless: true });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1360, height: 820 } });
+  const page = await browser.newPage({ locale: "zh-CN", viewport: { width: 1360, height: 820 } });
   page.setDefaultTimeout(10000);
   const errors: string[] = [];
   let bodies = 0,
@@ -98,10 +98,8 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
   page.on("response", (r) => {
     if (r.status() >= 400 && r.status() !== 401) errors.push("HTTP " + r.status());
   });
-  const see = async (s: string, text: string) =>
-    page.locator(s).filter({ hasText: text }).first().waitFor();
-  const click = async (s: string, text: string) =>
-    page.locator(s).filter({ hasText: text }).first().click();
+  const see = async (s: string, text: string) => page.locator(s).filter({ hasText: text }).first().waitFor();
+  const click = async (s: string, text: string) => page.locator(s).filter({ hasText: text }).first().click();
   const checkPanelTitles = async (label: string) => {
     const headings = page.locator(".panelHead h2");
     assert.deepEqual(await headings.allTextContents(), [label + "输入", label + "输出"]);
@@ -112,12 +110,16 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
     assert.ok(headings.length >= 2);
     assert.equal(headings.length % 2, 0);
     assert.deepEqual(headings.slice(0, 2), ["第 1 轮 · 输入", "第 1 轮 · 输出"]);
-    const positions = await page.locator(".exchangePair").first().locator(".panel").evaluateAll((panels) =>
-      panels.map((panel) => ({
-        head: panel.querySelector(".panelHead")!.getBoundingClientRect().y,
-        body: panel.querySelector(".body")!.getBoundingClientRect().y,
-      })),
-    );
+    const positions = await page
+      .locator(".exchangePair")
+      .first()
+      .locator(".panel")
+      .evaluateAll((panels) =>
+        panels.map((panel) => ({
+          head: panel.querySelector(".panelHead")!.getBoundingClientRect().y,
+          body: panel.querySelector(".body")!.getBoundingClientRect().y,
+        })),
+      );
     assert.equal(positions.length, 2);
     assert.ok(positions.every((p) => p.head < p.body));
     assert.equal(Math.round(positions[0].head), Math.round(positions[1].head));
@@ -143,6 +145,12 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
   await scope.selectOption("background");
   await see("#tree .taskTag", "后台");
   await see(".headline", "OpenViking · 记忆压缩");
+  const language = page.locator("select.language");
+  await language.selectOption("en");
+  await see(".headline", "OpenViking · Memory compression");
+  assert.equal(await page.getByRole("combobox", { name: "Session type" }).inputValue(), "background");
+  assert.equal(await search.inputValue(), "OpenViking");
+  await language.selectOption("zh");
   assert.equal(await search.inputValue(), "OpenViking");
   await search.clear();
   await see(".session .branchSelect", "Codex · 消息建议");
@@ -209,6 +217,16 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
   assert.match(copied, /要运行的命令/);
   assert.match(copied, /start: SCRIPT/);
   assert.equal(await page.getByText("OTel 追踪属性").count(), 0);
+  await language.selectOption("en");
+  await see(".panelHead", "Model input");
+  await see(".note", "2 unique tools");
+  await see(".crumb", "候选人搜索排序");
+  await see(".fold > summary", "Tool definitions");
+  await page.getByRole("button", { name: "Copy Model input" }).click();
+  const englishCopy = await page.evaluate(() => document.body.dataset.copied || "");
+  assert.match(englishCopy, /### User/);
+  assert.match(englishCopy, /原会话继承的规则/);
+  await language.selectOption("zh");
   const memory = panel.locator(".fold").filter({ hasText: "<openviking-context>" });
   await memory.locator("summary").click();
   assert.equal(await memory.locator(".markdown").innerText(), context);
@@ -217,6 +235,10 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
   const developer = panel.locator(".fold > summary").filter({ hasText: "核对参数" });
   await developer.press("Enter");
   await see(".fold .markdown strong", "核对参数");
+  await language.selectOption("en");
+  await see(".fold[open] .markdown strong", "核对参数");
+  await see(".fold[open] .role", "Developer");
+  await language.selectOption("zh");
   const batch = panel.locator(".fold").filter({ hasText: "2 个工具 · runtime" });
   const batchToggle = batch.locator(":scope > summary");
   await batchToggle.click();
@@ -275,7 +297,13 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
   await page.locator("#tree .row.model").first().click();
   await see(".note", "已脱敏");
   assert.equal(await page.locator("#drawer").getAttribute("aria-expanded"), "false");
-  assert.equal(await page.locator(".panel .body").first().evaluate((e) => getComputedStyle(e).overflow), "visible");
+  assert.equal(
+    await page
+      .locator(".panel .body")
+      .first()
+      .evaluate((e) => getComputedStyle(e).overflow),
+    "visible",
+  );
   await page.setViewportSize({ width: 1360, height: 820 });
   await click(".session .branchSelect", "多轮调试");
   await see(".exchange", "定位同分排序 q59");
@@ -307,6 +335,9 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
   delete res.token_usage;
   data.write("res2", res);
   await see(".metrics .usageWarning", "统计不完整（1/2）");
+  await language.selectOption("en");
+  await see(".metrics .usageWarning", "Partial usage (1/2)");
+  await language.selectOption("zh");
   await see(".metrics", "2,048");
   await see(".detailRow .usageWarning", "统计不完整（1/2）");
   await click(".exchange button", "第 1 轮");
@@ -319,10 +350,33 @@ test("真实启动页、正文、分支、关联、折叠、实时刷新、窄�
   await launchUI();
   await see(".metadataBanner", "仅元数据");
   await see(".exchange", "--metadata");
+  await language.selectOption("en");
+  await see(".metadataBanner", "Metadata only");
+  await see(".exchange", "Restart without --metadata");
+  await page.reload();
+  await see(".metadataBanner", "Metadata only");
+  assert.equal(await page.locator("html").getAttribute("lang"), "en-US");
   await page.goto("about:blank");
   await stop();
   server = run([]);
   await launchUI();
   await see(".exchange", "定位同分排序 t1");
+  const fresh = await browser.newPage({ locale: "en-US", viewport: { width: 390, height: 844 } });
+  await fresh.goto(pathToFileURL(launch).href).catch(() => {});
+  await fresh.locator(".example").filter({ hasText: "63 bundles" }).waitFor({ timeout: 5000 });
+  assert.equal(await fresh.locator("select.language").inputValue(), "en");
+  assert.equal(await fresh.locator("body").evaluate((el) => el.scrollWidth - el.clientWidth), 0);
+  await fresh.close();
+  await page.goto(pathToFileURL("prototype.html").href);
+  await page.locator("#language").selectOption("en");
+  await see(".crumb", "Debug tied scores");
+  await click(".panelHead button", "Prepared prompt");
+  await see(".note", "5 input items");
+  await click(".links button", "Triggered");
+  await see(".status", "Command failed");
+  await page.locator("#language").selectOption("zh");
+  await see(".status", "命令失败");
+  await click(".links button", "结果回传");
+  await see(".headline", "gpt-example #3");
   assert.deepEqual(errors, []);
 });

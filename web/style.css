@@ -1618,3 +1618,47 @@ button.detailRow:focus-visible {
     max-height: none;
   }
 }
+
+.language {
+  flex: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--teal);
+  cursor: pointer;
+  border: 1px solid #cbdeda;
+  border-radius: 6px;
+  padding: 5px;
+  background: white;
+}
+.language:focus-visible {
+  outline: 2px solid var(--teal);
+}
+:lang(en) .asideTitle {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+:lang(en) .panelHead {
+  flex-wrap: wrap;
+}
+.metadataBanner {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .top .path {
+    display: none;
+  }
+}
+@media (max-width: 540px) {
+  .top {
+    gap: 6px;
+    padding: 0 8px;
+  }
+  .top .example {
+    min-width: 0;
+    padding: 3px 5px;
+  }
+  .top .brand {
+    gap: 5px;
+    font-size: 14px;
+  }
+}

@@ -1241,6 +1241,23 @@
           align-items: flex-start;
         }
       }
+      #language {
+        flex: none;
+        font: inherit;
+        font-size: 12px;
+        color: var(--teal);
+        background: white;
+        border: 1px solid #cbdeda;
+        border-radius: 6px;
+        padding: 5px;
+        cursor: pointer;
+      }
+      :lang(en) .panelHead { flex-wrap: wrap; }
+      @media (max-width: 540px) {
+        .top { gap: 5px; padding: 0 8px; }
+        .top .example { display: none; }
+        .top .brand { margin-right: auto; }
+      }
     </style>
   </head>
   <body>
@@ -1257,6 +1274,10 @@
       </div>
       <div class="path">本地工作区 <span>/</span> <strong>recruiting-api</strong></div>
       <div class="example">交互原型 · 模拟数据</div>
+      <select id="language" aria-label="Language">
+        <option lang="en" value="en">English</option>
+        <option lang="zh-CN" value="zh">简体中文</option>
+      </select>
     </header>
     <div class="layout">
       <aside>
@@ -1281,6 +1302,13 @@
     <script>
       "use strict";
       const $ = (s) => document.querySelector(s);
+      const preference = "agent-trace.language";
+      let saved;
+      try { saved = localStorage.getItem(preference); } catch { /* Storage is optional. */ }
+      let en = saved === "zh" || saved === "en" ? saved === "en" : !/^zh(-|$)/i.test(navigator.language);
+      const tr = (zh, english) => en ? english : zh;
+      const roundName = (i) => tr("第 " + i + " 轮", "Turn " + i);
+      const amount = (n, zh, english) => n + " " + tr(zh, english + (n === 1 ? "" : "s"));
       const glyph = {
         model:
           '<rect x="4" y="7" width="16" height="13" rx="4"/><path d="M12 7V4M2 12v3m20-3v3M9 12v2m6-2v2m-5 3h4"/><circle cx="12" cy="3" r="1.3"/>',
@@ -1307,472 +1335,476 @@
         );
       const fmt = (n) => n.toLocaleString("en-US");
       const sec = (t) => (t < 1 ? Math.round(t * 1000) + " ms" : Number(t.toFixed(2)) + " s");
-      const toolDef = {
-        type: "function",
-        name: "exec_command",
-        description: "在工作目录中执行命令",
-        parameters: {
-          type: "object",
-          properties: { cmd: { type: "string" }, workdir: { type: "string" } },
-          required: ["cmd", "workdir"],
-          additionalProperties: false,
-        },
-        strict: true,
-      };
-      const user = (t) => ({ role: "user", content: [{ type: "input_text", text: t }] });
-      const msg = (t) => ({
-        type: "message",
-        role: "assistant",
-        content: [{ type: "output_text", text: t }],
-      });
-      const call = (id, args) => ({
-        type: "function_call",
-        name: "exec_command",
-        call_id: id,
-        arguments: JSON.stringify(args),
-      });
-      const result = (id, t) => ({ type: "function_call_output", call_id: id, output: t });
-      const request = (input, prev, tools) => ({
-        type: "response.create",
-        model: "gpt-example",
-        stream: true,
-        ...(prev ? { previous_response_id: prev } : tools.length ? { tools } : {}),
-        input,
-        tool_choice: "auto",
-        parallel_tool_calls: true,
-        reasoning: { effort: "medium" },
-        store: false,
-      });
-      const prepared = (input, tools) => ({
-        base_instructions: "请依据仓库中的代码和测试结果回答问题。",
-        input,
-        tools,
-        parallel_tool_calls: true,
-      });
-      // Summarize each captured body independently. Never copy definitions into a delta.
-      function toolSummary(body, complete = true) {
-        if (!complete || !Array.isArray(body?.input)) return "工具定义未知";
-        const lists = body.input.filter((x) => x?.type === "additional_tools").map((x) => x.tools);
-        if (Object.hasOwn(body, "tools")) lists.unshift(body.tools);
-        if (!lists.length) return body.previous_response_id ? "本次未携带工具定义" : "未携带工具定义";
-        const namespaces = new Set(), definitions = new Set();
-        function collect(tools, scope = "") {
-          if (!Array.isArray(tools)) return false;
-          for (const tool of tools) {
-            if (!tool?.type) return false;
-            if (tool.type === "namespace") {
-              if (!tool.name) return false;
-              const name = scope + tool.name;
-              namespaces.add(name);
-              if (!collect(tool.tools, name + ".")) return false;
-            } else {
-              if (["custom", "function"].includes(tool.type) && !tool.name) return false;
-              definitions.add([scope, tool.type, tool.name].join("/"));
-            }
-          }
-          return true;
-        }
-        if (!lists.every((list) => collect(list))) return "工具定义未知";
-        const prefix = namespaces.size ? namespaces.size + " 个命名空间，" : "";
-        return prefix + (definitions.size ? definitions.size + " 个工具定义" : "工具定义列表为空");
-      }
-      function model(
-        id,
-        index,
-        start,
-        duration,
-        input,
-        output,
-        history,
-        prev,
-        tin,
-        tout,
-        links = [],
-        tools = [toolDef],
-      ) {
-        const usage = {
-          input_tokens: tin,
-          cached_input_tokens: Math.floor(tin / 512) * 384,
-          output_tokens: tout,
-          total_tokens: tin + tout,
+      function sampleData() {
+        const toolDef = {
+          type: "function",
+          name: "exec_command",
+          description: tr("在工作目录中执行命令", "Run a command in the working directory"),
+          parameters: {
+            type: "object",
+            properties: { cmd: { type: "string" }, workdir: { type: "string" } },
+            required: ["cmd", "workdir"],
+            additionalProperties: false,
+          },
+          strict: true,
         };
-        return {
+        const user = (t) => ({ role: "user", content: [{ type: "input_text", text: t }] });
+        const msg = (t) => ({
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: t }],
+        });
+        const call = (id, args) => ({
+          type: "function_call",
+          name: "exec_command",
+          call_id: id,
+          arguments: JSON.stringify(args),
+        });
+        const result = (id, t) => ({ type: "function_call_output", call_id: id, output: t });
+        const request = (input, prev, tools) => ({
+          type: "response.create",
+          model: "gpt-example",
+          stream: true,
+          ...(prev ? { previous_response_id: prev } : tools.length ? { tools } : {}),
+          input,
+          tool_choice: "auto",
+          parallel_tool_calls: true,
+          reasoning: { effort: "medium" },
+          store: false,
+        });
+        const prepared = (input, tools) => ({
+          base_instructions: tr("请依据仓库中的代码和测试结果回答问题。", "Base your answer on the repository code and test results."),
+          input,
+          tools,
+          parallel_tool_calls: true,
+        });
+        // Summarize each captured body independently. Never copy definitions into a delta.
+        function toolSummary(body, complete = true) {
+          if (!complete || !Array.isArray(body?.input)) return tr("工具定义未知", "Unknown tool definitions");
+          const lists = body.input.filter((x) => x?.type === "additional_tools").map((x) => x.tools);
+          if (Object.hasOwn(body, "tools")) lists.unshift(body.tools);
+          if (!lists.length) return body.previous_response_id ? tr("本次未携带工具定义", "No tools in this request") : tr("未携带工具定义", "No tools included");
+          const namespaces = new Set(), definitions = new Set();
+          function collect(tools, scope = "") {
+            if (!Array.isArray(tools)) return false;
+            for (const tool of tools) {
+              if (!tool?.type) return false;
+              if (tool.type === "namespace") {
+                if (!tool.name) return false;
+                const name = scope + tool.name;
+                namespaces.add(name);
+                if (!collect(tool.tools, name + ".")) return false;
+              } else {
+                if (["custom", "function"].includes(tool.type) && !tool.name) return false;
+                definitions.add([scope, tool.type, tool.name].join("/"));
+              }
+            }
+            return true;
+          }
+          if (!lists.every((list) => collect(list))) return tr("工具定义未知", "Unknown tool definitions");
+          const prefix = namespaces.size ? amount(namespaces.size, "个命名空间，", "namespace") + (en ? ", " : "") : "";
+          return prefix + (definitions.size ? amount(definitions.size, "个工具定义", "tool definition") : tr("工具定义列表为空", "Empty tool list"));
+        }
+        function model(
           id,
           index,
-          kind: "model",
-          name: "gpt-example",
           start,
           duration,
-          usage,
-          send: request(input, prev, tools),
-          prep: prepared(history, tools),
-          out: {
-            response_id: "resp_" + id,
-            upstream_request_id: "req_" + id,
-            token_usage: usage,
-            output_items: output,
-          },
-          links,
-        };
-      }
-      const tool = (id, name, start, duration, send, out, links, options = {}) => ({
-        id,
-        name,
-        kind: "tool",
-        toolStatus: "completed",
-        start,
-        duration,
-        send,
-        out,
-        links,
-        ...options,
-      });
-      const q1 = user("概括一下候选人搜索的默认排序规则。");
-      const ans1 = msg("搜索结果优先按匹配分数降序排列。同分时使用更新时间排序。");
-      const q2 = user("同分时的顺序不稳定，帮我定位原因并运行相关测试。");
-      const args1 = { cmd: "cat src/search/sort.ts", workdir: "recruiting-api" };
-      const args2 = { cmd: "npm test -- search.sort", workdir: "recruiting-api" };
-      const f1 = call("call_read", args1),
-        f2 = call("call_test", args2);
-      const r1 = result("call_read", "return b.score - a.score || b.updatedAt - a.updatedAt;");
-      const r2 = result(
-        "call_test",
-        "FAIL  search.sort.test.ts\n当候选人分数和更新时间都相同时，排序应保持一致。\n预期 [A, B]，实际 [B, A]。",
-      );
-      const ans2 = msg(
-        "测试复现了问题。分数和更新时间相同的情况下，比较器返回 0，结果取决于初始顺序。建议增加候选人 ID 作为最后一个排序条件。",
-      );
-      const q3 = user("给出最小修改建议。");
-      const q4 = user("确认必填字段，并校验导入样例。");
-      const extraTools = {
-        type: "additional_tools",
-        role: "developer",
-        tools: [
-          ["runtime", "exec", "exec_command", "write_stdin", "read_file", "list_files"],
-          ["schema", "read_schema"],
-          ["import", "preview", "validate", "map_fields", "normalize", "dedupe", "report"],
-          ["records", "find", "count"],
-        ].map(([name, ...names]) => ({
-          type: "namespace",
-          name,
-          tools: names.map((id) => ({ type: id === "exec" ? "custom" : "function", name: id })),
-        })),
-      };
-      const checkCode = [
-        'const schema = await tools.read_schema({ table: "applicants" })',
-        'const job = await tools.exec_command({ cmd: "npm run validate-import" })',
-        'const result = await tools.write_stdin({ session_id: job.session_id, chars: "" })',
-        'return { schema, result }',
-      ].join("\n");
-      const checkCall = { type: "custom_tool_call", name: "exec", call_id: "cell_1", input: checkCode };
-      const checkResult = {
-        type: "custom_tool_call_output",
-        call_id: "cell_1",
-        output: "必填字段为姓名和邮箱。样例第 2 行缺少邮箱，校验退出码为 1。",
-      };
-      const hist = [q1, ans1, q2];
-      const sessions = [
-        {
-          id: "s1",
-          name: "候选人搜索排序",
-          agent: "Codex",
-          turns: [
-            {
-              id: "t1",
-              prompt: q1,
-              label: "梳理排序规则",
-              time: "14:02:17",
-              dur: 2.4,
-              nodes: [model("a0", 1, 0, 2.4, [q1], [ans1], [q1], null, 819, 73)],
-            },
-            {
-              id: "t2",
-              prompt: q2,
-              label: "定位同分排序问题",
-              time: "14:06:38",
-              dur: 9.8,
-              nodes: [
-                model("a1", 1, 0, 2.1, hist, [f1], hist, null, 2048, 81, [["触发工具", "read"]]),
-                tool(
-                  "read",
-                  "exec_command",
-                  2.1,
-                  0.65,
-                  args1,
-                  { exit_code: 0, stdout: r1.output },
-                  [
-                    ["触发请求", "a1"],
-                    ["结果回传", "a2"],
-                  ],
-                ),
-                model("a2", 2, 2.75, 2.46, [r1], [f2], [...hist, f1, r1], "resp_a1", 2640, 124, [
-                  ["上一请求", "a1"],
-                  ["输入来自", "read"],
-                  ["触发工具", "test"],
-                ]),
-                tool(
-                  "test",
-                  "exec_command",
-                  5.21,
-                  1.84,
-                  args2,
-                  { exit_code: 1, stdout: r2.output },
-                  [
-                    ["触发请求", "a2"],
-                    ["结果回传", "a3"],
-                  ],
-                ),
-                model(
-                  "a3",
-                  3,
-                  7.05,
-                  2.75,
-                  [r2],
-                  [ans2],
-                  [...hist, f1, r1, f2, r2],
-                  "resp_a2",
-                  3013,
-                  152,
-                  [
-                    ["上一请求", "a2"],
-                    ["输入来自", "test"],
-                  ],
-                ),
-              ],
-            },
-            {
-              id: "t3",
-              prompt: q3,
-              label: "给出最小修改建议",
-              time: "14:09:12",
-              dur: 1.8,
-              nodes: [
-                model(
-                  "a4",
-                  1,
-                  0,
-                  1.8,
-                  [q3],
-                  [
-                    msg(
-                      "在现有比较器末尾追加 || a.id.localeCompare(b.id)，然后再运行同分排序测试。",
-                    ),
-                  ],
-                  [...hist, f1, r1, f2, r2, ans2, q3],
-                  "resp_a3",
-                  3690,
-                  94,
-                  [["上一请求", "a3"]],
-                ),
-              ],
-            },
-          ],
-        },
-        {
-          id: "s2",
-          name: "核对导入字段",
-          agent: "Codex",
-          turns: [
-            {
-              id: "t4",
-              prompt: q4,
-              label: "读取字段定义并校验样例",
-              time: "11:08:56",
-              dur: 4,
-              nodes: [
-                model(
-                  "b1",
-                  1,
-                  0,
-                  1.5,
-                  [extraTools, q4],
-                  [checkCall],
-                  [extraTools, q4],
-                  null,
-                  1192,
-                  84,
-                  [["触发工具", "cell"]],
-                  [],
-                ),
-                tool(
-                  "cell",
-                  "exec",
-                  1.5,
-                  1.1,
-                  { code: checkCode },
-                  { output: checkResult.output },
-                  [
-                    ["触发请求", "b1"],
-                    ["内部调用", "child"],
-                    ["启动校验", "check"],
-                    ["读取结果", "poll"],
-                    ["结果回传", "b2"],
-                  ],
-                ),
-                tool(
-                  "child",
-                  "read_schema",
-                  1.55,
-                  0.2,
-                  { table: "applicants" },
-                  { required: ["name", "email"] },
-                  [["所属调用", "cell"]],
-                  { nested: true },
-                ),
-                tool(
-                  "check", "exec_command", 1.78, 0.12,
-                  { cmd: "npm run validate-import" },
-                  { session_id: 42, output: "正在校验导入样例" },
-                  [["所属调用", "cell"], ["最终结果", "poll"]],
-                  { nested: true },
-                ),
-                tool(
-                  "poll", "write_stdin", 1.91, 0.59,
-                  { session_id: 42, chars: "" },
-                  { exit_code: 1, output: "第 2 行缺少邮箱" },
-                  [["所属调用", "cell"], ["原命令", "check"]],
-                  { nested: true, pollFor: "check" },
-                ),
-                model(
-                  "b2",
-                  2,
-                  2.6,
-                  1.4,
-                  [checkResult],
-                  [msg("姓名和邮箱都是必填字段。样例第 2 行缺少邮箱，补齐后再导入。")],
-                  [extraTools, q4, checkCall, checkResult],
-                  "resp_b1",
-                  1404,
-                  45,
-                  [["输入来自", "cell"]],
-                  [],
-                ),
-              ],
-            },
-          ],
-        },
-        {
-          id: "s3",
-          name: "检查职位同步",
-          agent: "OTLP",
-          turns: [
-            {
-              id: "t5",
-              label: "确认同步状态",
-              time: "09:45:20",
-              dur: 1.2,
-              nodes: [
-                {
-                  id: "c1",
-                  index: 1,
-                  kind: "model",
-                  name: "demo-model",
-                  start: 0,
-                  duration: 1.2,
-                  usage: { input_tokens: 1280, output_tokens: 82 },
-                  send: null,
-                  out: null,
-                  links: [],
-                  metadata: true,
-                },
-              ],
-            },
-          ],
-        },
-      ];
-
-      // pollFor represents a verified terminal-operation link, not a session ID guess.
-      const toolStates = { completed: "已完成", failed: "失败", running: "运行中", cancelled: "已取消" };
-      function resolveTools(nodes) {
-        const finalPolls = new Map();
-        for (const n of nodes) {
-          if (n.pollFor && n.toolStatus === "completed" && Number.isInteger(n.out?.exit_code))
-            finalPolls.set(n.pollFor, n);
-        }
-        for (const n of nodes) {
-          if (n.kind !== "tool") continue;
-          n.failed = n.toolStatus === "failed";
-          n.commandFailed = false;
-          n.status = n.failed ? "工具调用失败" : toolStates[n.toolStatus] || "状态未知";
-          if (n.name !== "exec_command" || n.toolStatus !== "completed") continue;
-          const poll = finalPolls.get(n.id);
-          n.exitCode = n.terminalExitCode ?? n.out?.exit_code ?? poll?.out.exit_code;
-          if (Number.isInteger(n.exitCode) || n.terminalStatus === "failed") {
-            n.failed = n.commandFailed = n.exitCode !== 0;
-            n.status = n.failed ? "命令失败" : "命令成功";
-          } else {
-            n.status = n.terminalStatus === "running" ? "运行中" : "命令结果未知";
-          }
-          n.resultNote = poll
-            ? "首次调用返回会话标识，最终退出码来自关联的 write_stdin。"
-            : n.failed ? "工具调用已完成，终端记录显示命令失败。" : "";
-        }
-      }
-
-      // Only model attempts own usage. Tool results can be repeated in later inputs.
-      const byId = new Map();
-      const isGroup = (n) => n.kind === "session" || n.kind === "turn";
-      function totals(nodes) {
-        const models = nodes.filter((n) => n.kind === "model");
-        const sum = (key) =>
-          models.length && models.every((m) => Number.isFinite(m.usage?.[key]))
-            ? models.reduce((v, m) => v + m.usage[key], 0)
-            : null;
-        return {
-          models: models.length,
-          tools: nodes.filter((n) => n.kind === "tool").length,
-          failures: nodes.filter((n) => n.failed).length,
-          commandFailures: nodes.filter((n) => n.commandFailed).length,
-          usage: {
-            input_tokens: sum("input_tokens"),
-            output_tokens: sum("output_tokens"),
-            cached_input_tokens: sum("cached_input_tokens"),
-          },
-        };
-      }
-      function cacheRate(usage) {
-        if (!(usage?.input_tokens > 0) || !Number.isFinite(usage.cached_input_tokens)) return "—";
-        const percentage = (usage.cached_input_tokens / usage.input_tokens) * 100;
-        return +percentage.toFixed(2) + "%";
-      }
-      for (const s of sessions) {
-        resolveTools(s.turns.flatMap((t) => t.nodes));
-        const rounds = s.turns.map((t, i) => {
-          for (const n of t.nodes) byId.set(n.id, { s, t, n });
-          // The turn's own user message is distinct from the history replayed by the model.
-          const last = t.nodes.findLast((n) => n.kind === "model");
-          const answer = last?.out?.output_items?.filter((item) => item.role === "assistant");
-          const turn = {
-            id: t.id,
-            kind: "turn",
-            name: t.label,
-            index: i + 1,
-            duration: t.dur,
-            ...totals(t.nodes),
-            send: t.prompt || null,
-            out: answer?.length ? answer : null,
-            metadata: !t.prompt && !answer?.length,
+          input,
+          output,
+          history,
+          prev,
+          tin,
+          tout,
+          links = [],
+          tools = [toolDef],
+        ) {
+          const usage = {
+            input_tokens: tin,
+            cached_input_tokens: Math.floor(tin / 512) * 384,
+            output_tokens: tout,
+            total_tokens: tin + tout,
           };
-          byId.set(t.id, { s, t, n: turn });
-          return turn;
+          return {
+            id,
+            index,
+            kind: "model",
+            name: "gpt-example",
+            start,
+            duration,
+            usage,
+            send: request(input, prev, tools),
+            prep: prepared(history, tools),
+            out: {
+              response_id: "resp_" + id,
+              upstream_request_id: "req_" + id,
+              token_usage: usage,
+              output_items: output,
+            },
+            links,
+          };
+        }
+        const tool = (id, name, start, duration, send, out, links, options = {}) => ({
+          id,
+          name,
+          kind: "tool",
+          toolStatus: "completed",
+          start,
+          duration,
+          send,
+          out,
+          links,
+          ...options,
         });
-        const session = {
-          id: s.id,
-          kind: "session",
-          name: s.name,
-          rounds,
-          duration: rounds.reduce((acc, t) => acc + t.duration, 0),
-          ...totals(s.turns.flatMap((t) => t.nodes)),
-          send: rounds.some((t) => t.send)
-            ? rounds.map((t) => ({ turn: t.index, input: t.send }))
-            : null,
-          out: rounds.some((t) => t.out)
-            ? rounds.map((t) => ({ turn: t.index, output: t.out }))
-            : null,
-          metadata: rounds.every((t) => t.metadata),
+        const q1 = user(tr("概括一下候选人搜索的默认排序规则。", "How are candidates sorted by default?"));
+        const ans1 = msg(tr("搜索结果优先按匹配分数降序排列。同分时使用更新时间排序。", "Results are sorted by descending match score, then by most recent update."));
+        const q2 = user(tr("同分时的顺序不稳定，帮我定位原因并运行相关测试。", "Tied results change order. Find the cause and run the relevant tests."));
+        const args1 = { cmd: "cat src/search/sort.ts", workdir: "recruiting-api" };
+        const args2 = { cmd: "npm test -- search.sort", workdir: "recruiting-api" };
+        const f1 = call("call_read", args1),
+          f2 = call("call_test", args2);
+        const r1 = result("call_read", "return b.score - a.score || b.updatedAt - a.updatedAt;");
+        const r2 = result(
+          "call_test",
+          tr("FAIL  search.sort.test.ts\n当候选人分数和更新时间都相同时，排序应保持一致。\n预期 [A, B]，实际 [B, A]。", "FAIL  search.sort.test.ts\nCandidates with the same score and timestamp should keep their order.\nExpected [A, B], received [B, A]."),
+        );
+        const ans2 = msg(
+          tr("测试复现了问题。分数和更新时间相同的情况下，比较器返回 0，结果取决于初始顺序。建议增加候选人 ID 作为最后一个排序条件。", "The test reproduced the bug. The comparator returns 0 when both fields match, leaving the result dependent on the initial order. Use the candidate ID as a final tie-breaker."),
+        );
+        const q3 = user(tr("给出最小修改建议。", "Suggest a minimal fix."));
+        const q4 = user(tr("确认必填字段，并校验导入样例。", "Check the required fields and validate the sample import."));
+        const extraTools = {
+          type: "additional_tools",
+          role: "developer",
+          tools: [
+            ["runtime", "exec", "exec_command", "write_stdin", "read_file", "list_files"],
+            ["schema", "read_schema"],
+            ["import", "preview", "validate", "map_fields", "normalize", "dedupe", "report"],
+            ["records", "find", "count"],
+          ].map(([name, ...names]) => ({
+            type: "namespace",
+            name,
+            tools: names.map((id) => ({ type: id === "exec" ? "custom" : "function", name: id })),
+          })),
         };
-        byId.set(s.id, { s, n: session });
+        const checkCode = [
+          'const schema = await tools.read_schema({ table: "applicants" })',
+          'const job = await tools.exec_command({ cmd: "npm run validate-import" })',
+          'const result = await tools.write_stdin({ session_id: job.session_id, chars: "" })',
+          'return { schema, result }',
+        ].join("\n");
+        const checkCall = { type: "custom_tool_call", name: "exec", call_id: "cell_1", input: checkCode };
+        const checkResult = {
+          type: "custom_tool_call_output",
+          call_id: "cell_1",
+          output: tr("必填字段为姓名和邮箱。样例第 2 行缺少邮箱，校验退出码为 1。", "Name and email are required. Row 2 is missing an email. Validation exited with code 1."),
+        };
+        const hist = [q1, ans1, q2];
+        const sessions = [
+          {
+            id: "s1",
+            name: tr("候选人搜索排序", "Candidate search ranking"),
+            agent: "Codex",
+            turns: [
+              {
+                id: "t1",
+                prompt: q1,
+                label: tr("梳理排序规则", "Review sorting rules"),
+                time: "14:02:17",
+                dur: 2.4,
+                nodes: [model("a0", 1, 0, 2.4, [q1], [ans1], [q1], null, 819, 73)],
+              },
+              {
+                id: "t2",
+                prompt: q2,
+                label: tr("定位同分排序问题", "Debug tied scores"),
+                time: "14:06:38",
+                dur: 9.8,
+                nodes: [
+                  model("a1", 1, 0, 2.1, hist, [f1], hist, null, 2048, 81, [[tr("触发工具", "Triggered"), "read"]]),
+                  tool(
+                    "read",
+                    "exec_command",
+                    2.1,
+                    0.65,
+                    args1,
+                    { exit_code: 0, stdout: r1.output },
+                    [
+                      [tr("触发请求", "Triggered by"), "a1"],
+                      [tr("结果回传", "Result sent to"), "a2"],
+                    ],
+                  ),
+                  model("a2", 2, 2.75, 2.46, [r1], [f2], [...hist, f1, r1], "resp_a1", 2640, 124, [
+                    [tr("上一请求", "Previous request"), "a1"],
+                    [tr("输入来自", "Input from"), "read"],
+                    [tr("触发工具", "Triggered"), "test"],
+                  ]),
+                  tool(
+                    "test",
+                    "exec_command",
+                    5.21,
+                    1.84,
+                    args2,
+                    { exit_code: 1, stdout: r2.output },
+                    [
+                      [tr("触发请求", "Triggered by"), "a2"],
+                      [tr("结果回传", "Result sent to"), "a3"],
+                    ],
+                  ),
+                  model(
+                    "a3",
+                    3,
+                    7.05,
+                    2.75,
+                    [r2],
+                    [ans2],
+                    [...hist, f1, r1, f2, r2],
+                    "resp_a2",
+                    3013,
+                    152,
+                    [
+                      [tr("上一请求", "Previous request"), "a2"],
+                      [tr("输入来自", "Input from"), "test"],
+                    ],
+                  ),
+                ],
+              },
+              {
+                id: "t3",
+                prompt: q3,
+                label: tr("给出最小修改建议", "Suggest a minimal fix"),
+                time: "14:09:12",
+                dur: 1.8,
+                nodes: [
+                  model(
+                    "a4",
+                    1,
+                    0,
+                    1.8,
+                    [q3],
+                    [
+                      msg(
+                        tr("在现有比较器末尾追加 || a.id.localeCompare(b.id)，然后再运行同分排序测试。", "Append || a.id.localeCompare(b.id) to the comparator and rerun the test."),
+                      ),
+                    ],
+                    [...hist, f1, r1, f2, r2, ans2, q3],
+                    "resp_a3",
+                    3690,
+                    94,
+                    [[tr("上一请求", "Previous request"), "a3"]],
+                  ),
+                ],
+              },
+            ],
+          },
+          {
+            id: "s2",
+            name: tr("核对导入字段", "Check import fields"),
+            agent: "Codex",
+            turns: [
+              {
+                id: "t4",
+                prompt: q4,
+                label: tr("读取字段定义并校验样例", "Validate sample data"),
+                time: "11:08:56",
+                dur: 4,
+                nodes: [
+                  model(
+                    "b1",
+                    1,
+                    0,
+                    1.5,
+                    [extraTools, q4],
+                    [checkCall],
+                    [extraTools, q4],
+                    null,
+                    1192,
+                    84,
+                    [[tr("触发工具", "Triggered"), "cell"]],
+                    [],
+                  ),
+                  tool(
+                    "cell",
+                    "exec",
+                    1.5,
+                    1.1,
+                    { code: checkCode },
+                    { output: checkResult.output },
+                    [
+                      [tr("触发请求", "Triggered by"), "b1"],
+                      [tr("内部调用", "Nested call"), "child"],
+                      [tr("启动校验", "Start validation"), "check"],
+                      [tr("读取结果", "Read result"), "poll"],
+                      [tr("结果回传", "Result sent to"), "b2"],
+                    ],
+                  ),
+                  tool(
+                    "child",
+                    "read_schema",
+                    1.55,
+                    0.2,
+                    { table: "applicants" },
+                    { required: ["name", "email"] },
+                    [[tr("所属调用", "Parent call"), "cell"]],
+                    { nested: true },
+                  ),
+                  tool(
+                    "check", "exec_command", 1.78, 0.12,
+                    { cmd: "npm run validate-import" },
+                    { session_id: 42, output: tr("正在校验导入样例", "Validating sample import") },
+                    [[tr("所属调用", "Parent call"), "cell"], [tr("最终结果", "Final result"), "poll"]],
+                    { nested: true },
+                  ),
+                  tool(
+                    "poll", "write_stdin", 1.91, 0.59,
+                    { session_id: 42, chars: "" },
+                    { exit_code: 1, output: tr("第 2 行缺少邮箱", "Missing email in row 2") },
+                    [[tr("所属调用", "Parent call"), "cell"], [tr("原命令", "Original command"), "check"]],
+                    { nested: true, pollFor: "check" },
+                  ),
+                  model(
+                    "b2",
+                    2,
+                    2.6,
+                    1.4,
+                    [checkResult],
+                    [msg(tr("姓名和邮箱都是必填字段。样例第 2 行缺少邮箱，补齐后再导入。", "Name and email are required. Add the missing email in row 2 before importing."))],
+                    [extraTools, q4, checkCall, checkResult],
+                    "resp_b1",
+                    1404,
+                    45,
+                    [[tr("输入来自", "Input from"), "cell"]],
+                    [],
+                  ),
+                ],
+              },
+            ],
+          },
+          {
+            id: "s3",
+            name: tr("检查职位同步", "Check job sync"),
+            agent: "OTLP",
+            turns: [
+              {
+                id: "t5",
+                label: tr("确认同步状态", "Check sync status"),
+                time: "09:45:20",
+                dur: 1.2,
+                nodes: [
+                  {
+                    id: "c1",
+                    index: 1,
+                    kind: "model",
+                    name: "demo-model",
+                    start: 0,
+                    duration: 1.2,
+                    usage: { input_tokens: 1280, output_tokens: 82 },
+                    send: null,
+                    out: null,
+                    links: [],
+                    metadata: true,
+                  },
+                ],
+              },
+            ],
+          },
+        ];
+
+        // pollFor represents a verified terminal-operation link, not a session ID guess.
+        const toolStates = { completed: tr("已完成", "Completed"), failed: tr("失败", "Failed"), running: tr("运行中", "Running"), cancelled: tr("已取消", "Cancelled") };
+        function resolveTools(nodes) {
+          const finalPolls = new Map();
+          for (const n of nodes) {
+            if (n.pollFor && n.toolStatus === "completed" && Number.isInteger(n.out?.exit_code))
+              finalPolls.set(n.pollFor, n);
+          }
+          for (const n of nodes) {
+            if (n.kind !== "tool") continue;
+            n.failed = n.toolStatus === "failed";
+            n.commandFailed = false;
+            n.status = n.failed ? tr("工具调用失败", "Tool call failed") : toolStates[n.toolStatus] || tr("状态未知", "Unknown status");
+            if (n.name !== "exec_command" || n.toolStatus !== "completed") continue;
+            const poll = finalPolls.get(n.id);
+            n.exitCode = n.terminalExitCode ?? n.out?.exit_code ?? poll?.out.exit_code;
+            if (Number.isInteger(n.exitCode) || n.terminalStatus === "failed") {
+              n.failed = n.commandFailed = n.exitCode !== 0;
+              n.status = n.failed ? tr("命令失败", "Command failed") : tr("命令成功", "Command succeeded");
+            } else {
+              n.status = n.terminalStatus === "running" ? tr("运行中", "Running") : tr("命令结果未知", "Unknown command result");
+            }
+            n.resultNote = poll
+              ? tr("首次调用返回会话标识，最终退出码来自关联的 write_stdin。", "The first call returned a session ID. The linked write_stdin call provided the exit code.")
+              : n.failed ? tr("工具调用已完成，终端记录显示命令失败。", "The tool completed, but the command failed.") : "";
+          }
+        }
+
+        // Only model attempts own usage. Tool results can be repeated in later inputs.
+        const byId = new Map();
+        const isGroup = (n) => n.kind === "session" || n.kind === "turn";
+        function totals(nodes) {
+          const models = nodes.filter((n) => n.kind === "model");
+          const sum = (key) =>
+            models.length && models.every((m) => Number.isFinite(m.usage?.[key]))
+              ? models.reduce((v, m) => v + m.usage[key], 0)
+              : null;
+          return {
+            models: models.length,
+            tools: nodes.filter((n) => n.kind === "tool").length,
+            failures: nodes.filter((n) => n.failed).length,
+            commandFailures: nodes.filter((n) => n.commandFailed).length,
+            usage: {
+              input_tokens: sum("input_tokens"),
+              output_tokens: sum("output_tokens"),
+              cached_input_tokens: sum("cached_input_tokens"),
+            },
+          };
+        }
+        function cacheRate(usage) {
+          if (!(usage?.input_tokens > 0) || !Number.isFinite(usage.cached_input_tokens)) return "—";
+          const percentage = (usage.cached_input_tokens / usage.input_tokens) * 100;
+          return +percentage.toFixed(2) + "%";
+        }
+        for (const s of sessions) {
+          resolveTools(s.turns.flatMap((t) => t.nodes));
+          const rounds = s.turns.map((t, i) => {
+            for (const n of t.nodes) byId.set(n.id, { s, t, n });
+            // The turn's own user message is distinct from the history replayed by the model.
+            const last = t.nodes.findLast((n) => n.kind === "model");
+            const answer = last?.out?.output_items?.filter((item) => item.role === "assistant");
+            const turn = {
+              id: t.id,
+              kind: "turn",
+              name: t.label,
+              index: i + 1,
+              duration: t.dur,
+              ...totals(t.nodes),
+              send: t.prompt || null,
+              out: answer?.length ? answer : null,
+              metadata: !t.prompt && !answer?.length,
+            };
+            byId.set(t.id, { s, t, n: turn });
+            return turn;
+          });
+          const session = {
+            id: s.id,
+            kind: "session",
+            name: s.name,
+            rounds,
+            duration: rounds.reduce((acc, t) => acc + t.duration, 0),
+            ...totals(s.turns.flatMap((t) => t.nodes)),
+            send: rounds.some((t) => t.send)
+              ? rounds.map((t) => ({ turn: t.index, input: t.send }))
+              : null,
+            out: rounds.some((t) => t.out)
+              ? rounds.map((t) => ({ turn: t.index, output: t.out }))
+              : null,
+            metadata: rounds.every((t) => t.metadata),
+          };
+          byId.set(s.id, { s, n: session });
+        }
+        return { sessions, byId, toolStates, toolSummary, cacheRate, isGroup };
       }
+      let { sessions, byId, toolStates, toolSummary, cacheRate, isGroup } = sampleData();
       let selected = "a2",
         mode = "json",
         groupMode = "md",
@@ -1783,7 +1815,7 @@
         new Set(sessions.flatMap((s) => [s.id, ...s.turns.map((t) => t.id)]));
       const viewMode = (n) => (isGroup(n) ? groupMode : mode);
       const name = (n) => (n.kind === "model" ? n.name + " #" + n.index : n.name);
-      const typeNames = { model: "模型调用", tool: "工具调用", session: "会话", turn: "轮次" };
+      const typeNames = () => ({ model: tr("模型调用", "Model call"), tool: tr("工具调用", "Tool call"), session: tr("会话", "Session"), turn: tr("轮次", "Turn") });
       function showType(n) {
         let glyph = n.kind;
         if (n.kind === "tool") {
@@ -1791,7 +1823,7 @@
           if (n.name === "read_schema") glyph = "db";
         }
         const cls = isGroup(n) ? n.kind + "Icon" : n.kind;
-        return `<span class="typeIcon ${cls}" title="${typeNames[n.kind]}">${icon(glyph)}</span>`;
+        return `<span class="typeIcon ${cls}" title="${typeNames()[n.kind]}">${icon(glyph)}</span>`;
       }
       const chevron = (open) => `<span class="chev ${open ? "down" : ""}">${icon("next")}</span>`;
       const matches = (text, q) => text.toLowerCase().includes(q);
@@ -1799,14 +1831,14 @@
         const { n } = byId.get(id);
         const active = id === selected;
         return `<div class="${n.kind}${active ? " active" : ""}">
-          <button class="toggle" data-expand="${id}" aria-expanded="${open}" aria-label="${open ? "折叠" : "展开"}${esc(n.name)}">${chevron(open)}</button>
+          <button class="toggle" data-expand="${id}" aria-expanded="${open}" aria-label="${open ? tr("折叠", "Collapse ") : tr("展开", "Expand ")}${esc(n.name)}">${chevron(open)}</button>
           <button class="branchSelect" data-select="${id}" aria-current="${active}">${caption}<span class="ellipsis">${esc(n.name)}</span>${tail}</button>
         </div>`;
       }
       function renderTree() {
         const q = $("#filter").value.trim().toLowerCase();
         $("#fold").textContent =
-          q || sessions.some((s) => expanded.has(s.id)) ? "全部折叠" : "全部展开";
+          q || sessions.some((s) => expanded.has(s.id)) ? tr("全部折叠", "Collapse all") : tr("全部展开", "Expand all");
         let html = "";
         for (const s of sessions) {
           const all = matches(s.name + " " + s.agent, q),
@@ -1835,7 +1867,7 @@
                     ) => `<button data-select="${n.id}" aria-current="${n.id === selected}" class="row ${n.kind}${n.nested ? " nested" : ""}${n.id === selected ? " active" : ""}">
               ${showType(n)}<span class="ellipsis">${esc(n.name)}</span>
               ${n.index ? '<span class="hint">#' + n.index + "</span>" : ""}
-              ${n.failed ? `<span class="dot error" title="${n.status || "失败"}"></span>` : ""}
+              ${n.failed ? `<span class="dot error" title="${n.status || tr("失败", "Failed")}"></span>` : ""}
               <span class="duration ${n.failed ? "error" : ""}">${sec(n.duration)}</span>
             </button>`,
                   )
@@ -1855,8 +1887,8 @@
               "</section>";
         }
         $("#tree").innerHTML = html
-          ? '<div class="sectionLabel">' + (q ? "搜索结果" : "今天") + "</div>" + html
-          : '<p class="empty">没有匹配的记录</p>';
+          ? '<div class="sectionLabel">' + (q ? tr("搜索结果", "Search results") : tr("今天", "Today")) + "</div>" + html
+          : '<p class="empty">' + tr("没有匹配的记录", "No matches") + '</p>';
       }
       function segment(key, value, options) {
         return (
@@ -1910,8 +1942,7 @@
           end +
           comma +
           ' <span class="count">' +
-          entries.length +
-          (list ? " 项" : " 个字段") +
+          (list ? amount(entries.length, "项", "item") : amount(entries.length, "个字段", "field")) +
           "</span></span></summary><div>" +
           inside +
           "</div>" +
@@ -1943,18 +1974,18 @@
             ? t.name + " · " + t.tools.map((x) => x?.name || x?.type).join(", ")
             : t?.name || t?.type,
         );
-        return roleBox("tool", "工具定义", names.join("\n"), true);
+        return roleBox("tool", tr("工具定义", "Tool definitions"), names.join("\n"), true);
       }
       function readable(o, side, n) {
         if (n.kind === "tool")
           return roleBox(
             "tool",
-            side === "in" ? "工具参数" : "执行结果",
+            side === "in" ? tr("工具参数", "Arguments") : tr("执行结果", "Result"),
             o.cmd || o.code || o.stdout || o.output || JSON.stringify(o, null, 2),
             true,
           );
         const items = o.input || o.output_items || [];
-        let content = o.base_instructions ? roleBox("system", "系统指令", o.base_instructions) : "";
+        let content = o.base_instructions ? roleBox("system", tr("系统指令", "System instructions"), o.base_instructions) : "";
         if (side === "in") content += definitionBlock(o.tools);
         for (const item of items) {
           if (item.type === "additional_tools") {
@@ -1962,15 +1993,15 @@
           } else if (item.role)
             content += roleBox(
               item.role,
-              item.role === "assistant" ? "助手" : "用户",
+              item.role === "assistant" ? tr("助手", "Assistant") : tr("用户", "User"),
               item.content.map((part) => part.text).join("\n"),
             );
           else if (item.output !== undefined)
-            content += roleBox("tool", "工具结果 · " + item.call_id, item.output, true);
+            content += roleBox("tool", tr("工具结果 · ", "Tool result · ") + item.call_id, item.output, true);
           else
             content += roleBox(
               "assistant",
-              "助手调用 · " + item.name,
+              tr("助手调用 · ", "Assistant call · ") + item.name,
               item.input || JSON.stringify(JSON.parse(item.arguments), null, 2),
               true,
             );
@@ -1979,7 +2010,7 @@
       }
 
       function exchangeText(message) {
-        if (!message) return "未采集正文";
+        if (!message) return tr("未采集正文", "Payload not recorded");
         const items = Array.isArray(message) ? message : [message];
         return items.flatMap((item) => item.content.map((part) => part.text)).join("\n");
       }
@@ -1988,7 +2019,7 @@
         return n.kind === "model" && source === "prep" ? n.prep : n.send;
       }
       function renderValue(value, side, n, format) {
-        if (value == null) return '<div class="empty">未采集正文</div>';
+        if (value == null) return '<div class="empty">' + tr("未采集正文", "Payload not recorded") + '</div>';
         if (format === "json")
           return '<div class="json">' + jsonBlock(value, "", "", true) + "</div>";
         if (format === "plain")
@@ -1997,14 +2028,14 @@
           return n.rounds
             .map(
               (turn) => `<section class="exchange">
-          <button data-select="${turn.id}">第 ${turn.index} 轮 · ${side === "in" ? "用户" : "助手"}${icon("next")}</button>
+          <button data-select="${turn.id}">${roundName(turn.index)} · ${side === "in" ? tr("用户", "User") : tr("助手", "Assistant")}${icon("next")}</button>
           <p>${esc(exchangeText(side === "in" ? turn.send : turn.out))}</p></section>`,
             )
             .join("");
         if (n.kind === "turn")
           return roleBox(
             side === "in" ? "user" : "assistant",
-            side === "in" ? "用户" : "助手",
+            side === "in" ? tr("用户", "User") : tr("助手", "Assistant"),
             exchangeText(value),
           );
         return readable(value, side, n);
@@ -2014,35 +2045,35 @@
           isModel = n.kind === "model";
         const value = panelValue(n, side);
         const label =
-          { session: "会话", turn: "本轮", model: "模型", tool: "工具" }[n.kind] +
-          (isIn ? "输入" : "输出");
+          { session: tr("会话", "Session"), turn: tr("本轮", "Turn"), model: tr("模型", "Model"), tool: tr("工具", "Tool") }[n.kind] +
+          (en ? (isIn ? " input" : " output") : (isIn ? tr("输入", "Input") : tr("输出", "Output")));
         let note = "",
           controls = "",
           hint = "";
         if (n.metadata) {
-          controls = '<span class="badge">仅元数据</span>';
-          note = "该来源只上报了调用元数据。";
+          controls = '<span class="badge">' + tr("仅元数据", "Metadata only") + '</span>';
+          note = tr("该来源只上报了调用元数据。", "This source supplied metadata only.");
         } else if (isModel && isIn) {
           controls = segment("source", source, [
-            ["send", "本次输入"],
-            ["prep", "历史输入"],
+            ["send", tr("本次输入", "Request")],
+            ["prep", tr("历史输入", "Prepared prompt")],
           ]);
-          if (!value) note = source === "prep" ? "未采集历史输入。" : "未采集本次输入。";
+          if (!value) note = source === "prep" ? tr("未采集历史输入。", "Prepared prompt not recorded.") : tr("未采集本次输入。", "Request not recorded.");
           else {
-            const scope = source === "prep" ? "发送前上下文" : value.previous_response_id ? "增量请求" : "本次请求";
-            const count = Array.isArray(value.input) ? ` · ${value.input.length} 项输入` : "";
+            const scope = source === "prep" ? tr("发送前上下文", "Prepared prompt") : value.previous_response_id ? tr("增量请求", "Incremental request") : tr("本次请求", "Current request");
+            const count = Array.isArray(value.input) ? ` · ${amount(value.input.length, "项输入", "input item")}` : "";
             note = `${scope}${count} · ${toolSummary(value, n.capture?.[source] !== "partial")}`;
           }
         } else if (isModel) {
-          hint = `<span class="infoHint" tabindex="0" role="img" aria-label="包含 Codex 保存的输出项和用量，未采集逐帧响应。">${icon("info")}</span>`;
+          hint = `<span class="infoHint" tabindex="0" role="img" aria-label="${tr("包含 Codex 保存的输出项和用量，未采集逐帧响应。", "Recorded output items and usage. Individual network frames are unavailable.")}">${icon("info")}</span>`;
         } else if (n.kind === "tool") {
-          controls = '<span class="badge">' + (isIn ? "实际参数" : "运行结果") + "</span>";
+          controls = '<span class="badge">' + (isIn ? tr("实际参数", "Arguments") : tr("运行结果", "Result")) + "</span>";
           if (!isIn) note = n.resultNote || (n.pollFor && Number.isInteger(n.out?.exit_code)
-            ? "退出码属于原命令，本次读取不重复计入命令失败。" : "");
+            ? tr("退出码属于原命令，本次读取不重复计入命令失败。","The exit code belongs to the original command. Reading it does not count as another failure.") : "");
         }
         return `<section class="panel"><div class="panelHead">
           <h2>${label}${hint}</h2>${controls}
-          ${value != null ? `<button class="iconBtn" title="复制${label}" aria-label="复制${label}" data-copy="${side}">${icon("copy")}</button>` : ""}
+          ${value != null ? `<button class="iconBtn" title="${tr("复制", "Copy ")}${label}" aria-label="${tr("复制", "Copy ")}${label}" data-copy="${side}">${icon("copy")}</button>` : ""}
           </div>${note ? `<div class="note">${icon("info")}<span>${note}</span></div>` : ""}
           <div class="body" id="${side}Body">${renderValue(value, side, n, viewMode(n))}</div></section>`;
       }
@@ -2071,11 +2102,11 @@
             "</button>";
         }
         return (
-          '<section class="timeline"><div class="timeLabel"><strong>本轮耗时　' +
+          '<section class="timeline"><div class="timeLabel"><strong>' + tr("本轮耗时", "Turn duration") + '　' +
           sec(t.dur) +
-          '</strong><span class="legend"><b></b>模型</span><span class="legend"><b></b>工具</span>' +
+          '</strong><span class="legend"><b></b>' + tr("模型", "Model") + '</span><span class="legend"><b></b>' + tr("工具", "Tool") + '</span>' +
           (t.nodes.some((x) => x.failed && !x.nested)
-            ? '<span class="legend"><b style="background:#dc806c"></b>失败</span>'
+            ? '<span class="legend"><b style="background:#dc806c"></b>' + tr("失败", "Failed") + '</span>'
             : "") +
           '</div><div class="track">' +
           bars +
@@ -2090,51 +2121,51 @@
       function metrics(n) {
         const result = [
           [
-            n.kind === "session" ? "累计耗时" : "耗时",
+            n.kind === "session" ? tr("累计耗时", "Total duration") : tr("耗时", "Duration"),
             sec(n.duration),
-            n.kind === "session" ? "各轮耗时之和，不含轮次间等待时间" : "",
+            n.kind === "session" ? tr("各轮耗时之和，不含轮次间等待时间", "Sum of turn durations, excluding time between turns") : "",
           ],
         ];
         if (n.kind === "tool") {
-          result.push(["调用类型", n.nested ? "内部工具" : "模型发起"]);
-          if (n.name === "exec_command") result.push(["工具调用", toolStates[n.toolStatus] || "未知"]);
-          if (Number.isInteger(n.exitCode)) result.push(["退出码", n.exitCode]);
-          if (n.pollFor && Number.isInteger(n.out?.exit_code)) result.push(["原命令退出码", n.out.exit_code]);
+          result.push([tr("调用类型", "Source"), n.nested ? tr("内部工具", "Nested tool") : tr("模型发起", "Model")]);
+          if (n.name === "exec_command") result.push([tr("工具调用", "Tool call"), toolStates[n.toolStatus] || tr("未知", "Unknown")]);
+          if (Number.isInteger(n.exitCode)) result.push([tr("退出码", "Exit code"), n.exitCode]);
+          if (n.pollFor && Number.isInteger(n.out?.exit_code)) result.push([tr("原命令退出码", "Original exit code"), n.out.exit_code]);
         } else {
           const usage = n.usage;
           const tokens = (value) => (Number.isFinite(value) ? fmt(value) + " tokens" : "—");
           result.push(
-            ["输入", tokens(usage?.input_tokens)],
-            ["输出", tokens(usage?.output_tokens)],
-            ["缓存命中", tokens(usage?.cached_input_tokens)],
+            [tr("输入", "Input"), tokens(usage?.input_tokens)],
+            [tr("输出", "Output"), tokens(usage?.output_tokens)],
+            [tr("缓存命中", "Cached"), tokens(usage?.cached_input_tokens)],
             [
-              "缓存命中率",
+              tr("缓存命中率", "Cache hit rate"),
               cacheRate(usage),
-              "缓存命中 Token 总数 ÷ 输入 Token 总数。缺少数据或输入为零时显示 —",
+              tr("缓存命中 Token 总数 ÷ 输入 Token 总数。缺少数据或输入为零时显示 —", "Cached tokens divided by input tokens. A dash indicates missing data or zero input."),
             ],
           );
         }
-        return `<div class="metrics">${result.map(([k, v, tip], i) => `<span class="metric ${k === "缓存命中率" ? "rate" : ""}" ${tip ? 'title="' + esc(tip) + '"' : ""}>${i ? "" : icon("time")}${k}<strong>${v}</strong></span>`).join("")}</div>`;
+        return `<div class="metrics">${result.map(([k, v, tip], i) => `<span class="metric ${k === tr("缓存命中率", "Cache hit rate") ? "rate" : ""}" ${tip ? 'title="' + esc(tip) + '"' : ""}>${i ? "" : icon("time")}${k}<strong>${v}</strong></span>`).join("")}</div>`;
       }
       function breakdown(n, t) {
         const isSession = n.kind === "session";
         const children = isSession ? n.rounds : t.nodes;
-        const labels = ["耗时", "输入 Token", "输出 Token", "缓存命中率"];
-        const heading = `<div class="detailRow"><span>${isSession ? "轮次" : "调用"}</span>
-          <span class="detailSub">${isSession ? "模型 / 工具" : "执行时间"}</span>
+        const labels = [tr("耗时", "Duration"), tr("输入 Token", "Input tokens"), tr("输出 Token", "Output tokens"), tr("缓存命中率", "Cache hit rate")];
+        const heading = `<div class="detailRow"><span>${isSession ? tr("轮次", "Turn") : tr("调用", "Call")}</span>
+          <span class="detailSub">${isSession ? tr("模型 / 工具", "Models / tools") : tr("执行时间", "Timeline")}</span>
           ${labels.map((label, i) => `<span class="${i ? "detailUsage" : ""}">${label}</span>`).join("")}<span></span></div>`;
         const count = (value) => (Number.isFinite(value) ? fmt(value) : "—");
         const rows = children
           .map((child) => {
-            const title = isSession ? `第 ${child.index} 轮 · ${child.name}` : name(child);
+            const title = isSession ? `${roundName(child.index)} · ${child.name}` : name(child);
             const failed = child.failed || child.failures;
             const label = isSession
-              ? `<span class="childLabel">${child.models} 次 / ${child.tools} 次</span>`
-              : `<span class="miniTrack" title="开始于 ${sec(child.start)}"><i class="${child.kind}${failed ? " failed" : ""}" style="left:${(child.start / t.dur) * 100}%;width:${(child.duration / t.dur) * 100}%"></i></span>`;
-            const row = `<button class="detailRow" data-select="${child.id}" title="查看${esc(title)}">
+              ? `<span class="childLabel">${en ? child.models + " / " + child.tools : child.models + " 次 / " + child.tools + " 次"}</span>`
+              : `<span class="miniTrack" title="${tr("开始于 ", "Started at ")}${sec(child.start)}"><i class="${child.kind}${failed ? " failed" : ""}" style="left:${(child.start / t.dur) * 100}%;width:${(child.duration / t.dur) * 100}%"></i></span>`;
+            const row = `<button class="detailRow" data-select="${child.id}" title="${tr("查看", "View ")}${esc(title)}">
               <span class="detailName ${child.nested ? "nested" : ""}">${showType(child)}
                 <span class="title">${esc(title)}</span>
-                ${failed ? `<span class="dot error" title="${child.status || "含失败记录"}" aria-label="${child.status || "含失败记录"}"></span>` : ""}
+                ${failed ? `<span class="dot error" title="${child.status || tr("含失败记录", "Includes failures")}" aria-label="${child.status || tr("含失败记录", "Includes failures")}"></span>` : ""}
               </span>
               <span class="detailSub">${label}</span>
               <span class="${child.failed ? "error" : ""}">${sec(child.duration)}</span>
@@ -2144,26 +2175,26 @@
             if (isSession || !showIO) return row;
             return (
               row +
-              `<div class="inlineIO">${["in", "out"].map((side) => `<div><h3>${side === "in" ? "输入" : "输出"}</h3>${renderValue(side === "in" ? child.send : child.out, side, child, groupMode)}</div>`).join("")}</div>`
+              `<div class="inlineIO">${["in", "out"].map((side) => `<div><h3>${side === "in" ? tr("输入", "Input") : tr("输出", "Output")}</h3>${renderValue(side === "in" ? child.send : child.out, side, child, groupMode)}</div>`).join("")}</div>`
             );
           })
           .join("");
         return `<section class="breakdown"><div class="breakdownHeader">
-          <h2>${isSession ? "轮次明细" : "调用明细"}</h2>
-          ${isSession ? `<span>${children.length} 轮</span>` : ""}<span>${n.models} 次模型调用</span>
-          <span>${n.tools} 次工具调用</span>
-          ${n.commandFailures ? `<span class="failures">${n.commandFailures} 次命令失败</span>` : ""}
-          ${n.failures > n.commandFailures ? `<span class="failures">${n.failures - n.commandFailures} 次调用失败</span>` : ""}
-          ${!isSession && !n.metadata ? `<button class="expandIO" data-io="toggle" aria-expanded="${showIO}">${showIO ? "收起" : "展开"}各次输入输出${chevron(showIO)}</button>` : ""}
+          <h2>${isSession ? tr("轮次明细", "Turn details") : tr("调用明细", "Call details")}</h2>
+          ${isSession ? `<span>${amount(children.length, "轮", "turn")}</span>` : ""}<span>${amount(n.models, "次模型调用", "model call")}</span>
+          <span>${amount(n.tools, "次工具调用", "tool call")}</span>
+          ${n.commandFailures ? `<span class="failures">${amount(n.commandFailures, "次命令失败", "failed command")}</span>` : ""}
+          ${n.failures > n.commandFailures ? `<span class="failures">${amount(n.failures - n.commandFailures, "次调用失败", "failed call")}</span>` : ""}
+          ${!isSession && !n.metadata ? `<button class="expandIO" data-io="toggle" aria-expanded="${showIO}">${showIO ? tr("收起各次输入输出", "Hide inputs and outputs") : tr("展开各次输入输出", "Show inputs and outputs")}${chevron(showIO)}</button>` : ""}
           </div><div class="breakdownList">${heading}${rows}</div></section>`;
       }
       function breadcrumbs(s, t, n) {
         const path = [];
         if (n.kind === "session") {
-          path.push(s.agent, "会话", s.turns[0].time + " 开始");
+          path.push(s.agent, tr("会话", "Session"), s.turns[0].time + tr(" 开始", " start"));
         } else {
           path.push(`<button data-select="${s.id}">${esc(s.name)}</button>`);
-          const round = "第 " + byId.get(t.id).n.index + " 轮";
+          const round = roundName(byId.get(t.id).n.index);
           path.push(
             n.kind === "turn"
               ? round
@@ -2176,8 +2207,8 @@
       function renderDetail() {
         const { s, t, n } = byId.get(selected);
         const group = isGroup(n);
-        const status = n.status || (n.failed ? "失败" : "已完成");
-        const tone = n.failed ? "error" : status === "运行中" ? "running" : /未知|取消/.test(status) ? "unknown" : "";
+        const status = n.status || (n.failed ? tr("失败", "Failed") : tr("已完成", "Completed"));
+        const tone = n.failed ? "error" : status === tr("运行中", "Running") ? "running" : /未知|取消|Unknown|Cancelled/.test(status) ? "unknown" : "";
         const paired = n.kind === "session" && groupMode === "md" && !n.metadata;
         const links = (n.links || [])
           .map(
@@ -2202,7 +2233,7 @@
                 : segment("mode", viewMode(n), [
                     ["md", "Markdown"],
                     ["json", "JSON"],
-                    ["plain", "纯文本"],
+                    ["plain", tr("纯文本", "Plain text")],
                   ])
             }
           </div>
@@ -2212,8 +2243,8 @@
             ${panel("in", n)}${panel("out", n)}
           </div>
           ${group ? breakdown(n, t) : ""}
-          ${links ? `<div class="links"><h2>关联调用</h2>${links}</div>` : ""}
-          <div class="source">${icon("db")}${n.metadata ? "OTLP · 模拟上报 · 未提供请求和响应正文" : `Codex Rollout Trace · 模拟记录 · ${sourceLabel} = demo_${n.id}`}</div>`;
+          ${links ? `<div class="links"><h2>${tr("关联调用", "Related calls")}</h2>${links}</div>` : ""}
+          <div class="source">${icon("db")}${n.metadata ? tr("OTLP · 模拟上报 · 未提供请求和响应正文", "OTLP · Sample data · No request or response bodies") : `Codex Rollout Trace · ${tr("模拟记录", "Sample trace")} · ${sourceLabel} = demo_${n.id}`}</div>`;
       }
       function pick(id) {
         selected = id;
@@ -2279,14 +2310,14 @@
               : JSON.stringify(obj, null, format === "plain" ? 0 : 2);
           try {
             await navigator.clipboard.writeText(data);
-            notice("已复制" + (action.copy === "in" ? "输入" : "输出"));
+            notice(action.copy === "in" ? tr("已复制输入", "Input copied") : tr("已复制输出", "Output copied"));
           } catch {
             const r = document.createRange();
             r.selectNodeContents($("#" + action.copy + "Body"));
             const sel = window.getSelection();
             sel.removeAllRanges();
             sel.addRange(r);
-            notice("已选中文本，请按系统复制快捷键");
+            notice(tr("已选中文本，请按系统复制快捷键", "Text selected. Use your system copy shortcut."));
           }
         }
       });
@@ -2304,8 +2335,27 @@
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") document.body.classList.remove("opened");
       });
-      renderTree();
-      renderDetail();
+      function renderLanguage() {
+        document.documentElement.lang = en ? "en" : "zh-CN";
+        document.title = tr("Agent Trace · 本地交互原型", "Agent Trace · Interactive demo");
+        $("#language").value = en ? "en" : "zh";
+        $("#language").ariaLabel = tr("界面语言", "Language");
+        $(".path").firstChild.textContent = tr("本地工作区 ", "Local workspace ");
+        $(".example").textContent = tr("交互原型 · 模拟数据", "Demo · Sample data");
+        $(".asideTitle h2").textContent = tr("会话与轮次", "Sessions and turns");
+        $("#filter").placeholder = $("#filter").ariaLabel = tr("搜索会话、模型或工具", "Search sessions, models or tools");
+        $("#tree").ariaLabel = tr("调用树", "Trace tree");
+        $("#drawer").ariaLabel = tr("展开调用树", "Show trace tree");
+        renderTree();
+        renderDetail();
+      }
+      $("#language").onchange = (event) => {
+        en = event.target.value === "en";
+        try { localStorage.setItem(preference, event.target.value); } catch { /* File storage may be disabled. */ }
+        ({ sessions, byId, toolStates, toolSummary, cacheRate, isGroup } = sampleData());
+        renderLanguage();
+      };
+      renderLanguage();
     </script>
   </body>
 </html>

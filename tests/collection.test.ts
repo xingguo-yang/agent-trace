@@ -65,6 +65,7 @@ test("按根线程来源筛选，保留无正文的后台任务、未知来源�
     ["Codex · 消息建议", "Codex · 生成标题", "Codex · 生成描述", "OpenViking · 记忆压缩"].sort(),
   );
   const suggested = db.list("消息建议", 0, "background").items[0];
+  assert.equal(db.list("message suggestions", 0, "background").items[0].id, suggested.id);
   assert.equal(suggested.status, "cancelled");
   assert.equal(db.turns(suggested.id).items[0].roles.turn_input, undefined);
   assert.equal(db.list("消息建议", 0, "user").items.length, 0);

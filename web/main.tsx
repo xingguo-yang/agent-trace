@@ -1,3 +1,4 @@
+import { count, language, locale, localize, nodeName, selectLanguage, tr } from "./i18n.ts";
 import { createRoot } from "react-dom/client";
 import { Fragment, useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, GitFork, Menu, Search, Database, CircleAlert } from "lucide-react";
@@ -25,7 +26,7 @@ function Branch({ n, nav }: { n: NodeInfo; nav: Navigation }) {
       <button
         className="toggle"
         aria-expanded={open}
-        aria-label={(open ? "折叠" : "展开") + n.name}
+        aria-label={(open ? tr("折叠") : tr("展开")) + nodeName(n)}
         onClick={() => nav.toggle(n.id)}
       >
         <span className={"chev" + (open ? " down" : "")}>
@@ -35,7 +36,7 @@ function Branch({ n, nav }: { n: NodeInfo; nav: Navigation }) {
       <button
         className="branchSelect"
         aria-current={active}
-        title={n.name}
+        title={nodeName(n)}
         onClick={() => nav.pick(n, true)}
       >
         {session || n.subtask ? (
@@ -43,16 +44,16 @@ function Branch({ n, nav }: { n: NodeInfo; nav: Navigation }) {
         ) : (
           <span className="num">{String(n.index).padStart(2, "0")}</span>
         )}
-        <span className="ellipsis">{n.name}</span>
-        {session && n.backgroundTask && <span className="taskTag">后台</span>}
+        <span className="ellipsis">{nodeName(n)}</span>
+        {session && n.backgroundTask && <span className="taskTag">{tr("后台")}</span>}
         {session ? (
           <time
             className="sessionTime"
             title={
-              (n as Session).agent + " · " + new Date((n as Session).lastActive).toLocaleString("zh-CN")
+              (n as Session).agent + " · " + new Date((n as Session).lastActive).toLocaleString(locale())
             }
           >
-            {new Date((n as Session).lastActive).toLocaleTimeString("zh-CN", {
+            {new Date((n as Session).lastActive).toLocaleTimeString(locale(), {
               hour: "2-digit",
               minute: "2-digit",
               hourCycle: "h23",
@@ -67,7 +68,7 @@ function Branch({ n, nav }: { n: NodeInfo; nav: Navigation }) {
 }
 function Calls({ turn, nav }: { turn: NodeInfo; nav: Navigation }) {
   const { data, error } = useGet<Tree>("turns/" + turn.id + "/tree", nav.version);
-  if (!data) return <div className="loading">{error || "加载调用…"}</div>;
+  if (!data) return <div className="loading">{localize(error) || tr("加载调用…")}</div>;
   const items = nav.query
     ? data.nodes.filter((n) => label(n).toLowerCase().includes(nav.query.toLowerCase()))
     : data.nodes;
@@ -78,10 +79,7 @@ function Calls({ turn, nav }: { turn: NodeInfo; nav: Navigation }) {
         return (
           <button
             className={
-              "row " +
-              n.kind +
-              (active ? " active" : "") +
-              (n.parentSpanId !== turn.spanId ? " nested" : "")
+              "row " + n.kind + (active ? " active" : "") + (n.parentSpanId !== turn.spanId ? " nested" : "")
             }
             key={n.id}
             title={label(n) + " · " + status(n)}
@@ -89,14 +87,14 @@ function Calls({ turn, nav }: { turn: NodeInfo; nav: Navigation }) {
             aria-current={active}
           >
             <Icon n={n} />
-            <span className="ellipsis">{n.name}</span>
+            <span className="ellipsis">{nodeName(n)}</span>
             {!!n.index && <span className="hint">#{n.index}</span>}
             {bad(n) && <span className="dot error" aria-label={status(n)} />}
             <span className={"duration" + (bad(n) ? " error" : "")}>{duration(n.duration)}</span>
           </button>
         );
       })}
-      {!data.nodes.length && <div className="loading">未记录调用</div>}
+      {!data.nodes.length && <div className="loading">{tr("未记录调用")}</div>}
     </div>
   );
 }
@@ -121,10 +119,10 @@ function Rounds({ s, nav }: { s: Session; nav: Navigation }) {
       })}
       {rows.more && (
         <button className="more" onClick={rows.load}>
-          更多轮次
+          {tr("更多轮次")}
         </button>
       )}
-      {rows.error && <p className="empty">{rows.error}</p>}
+      {rows.error && <p className="empty">{localize(rows.error)}</p>}
     </>
   );
 }
@@ -156,15 +154,15 @@ function SelectionView({
   }, [hidden, onHidden]);
   if (hidden) return null;
   const error = session.error || turns.error || tree.error;
-  if (error) return <div className="empty">{error}</div>;
+  if (error) return <div className="empty">{localize(error)}</div>;
   if (!session.data || turns.loading || (current.turn && !tree.data))
-    return <div className="loading">读取本地索引…</div>;
+    return <div className="loading">{tr("读取本地索引…")}</div>;
   const n = !current.turn
     ? session.data
     : current.id === current.turn
       ? tree.data?.root
       : tree.data?.nodes.find((x) => x.id === current.id);
-  if (!n) return <button onClick={() => pick(session.data!)}>节点已更新，返回会话</button>;
+  if (!n) return <button onClick={() => pick(session.data!)}>{tr("节点已更新，返回会话")}</button>;
   const group = n.kind === "session" || n.kind === "turn";
   return (
     <>
@@ -181,7 +179,7 @@ function SelectionView({
       />
       {turns.more && !current.turn && (
         <button className="more" onClick={turns.load}>
-          加载更多轮次 · 统计已包含全部轮次
+          {tr("加载更多轮次 · 统计已包含全部轮次")}
         </button>
       )}
     </>
@@ -275,21 +273,21 @@ function App() {
       return next;
     });
   }
-  const message = error || list.error || health?.message || "正在连接本地服务";
+  const message = localize(error || list.error || health?.message) || tr("正在连接本地服务");
   const live = online && health && !health.errors;
   const noResults = !list.loading && !error && !list.error && !list.items.length && !!health?.total;
   const noResultsText = query
-    ? "没有匹配的记录"
+    ? tr("没有匹配的记录")
     : scope === "background"
-      ? "暂无后台会话"
-      : "暂无可显示的会话";
+      ? tr("暂无后台会话")
+      : tr("暂无可显示的会话");
   const versionFor = (id: string) => (changes["*"] || 0) + (changes[id] || 0);
   return (
     <div className={drawer ? "opened" : ""}>
       <header className="top">
         <button
           id="drawer"
-          aria-label={drawer ? "收起调用树" : "展开调用树"}
+          aria-label={drawer ? tr("收起调用树") : tr("展开调用树")}
           aria-expanded={drawer}
           aria-controls="sidebar"
           onClick={() => show(!drawer)}
@@ -303,44 +301,48 @@ function App() {
           Agent Trace
         </div>
         <div className="path">
-          本地工作区 <span>/</span> <strong>调用追踪</strong>
+          {tr("本地工作区")} <span>/</span> <strong>{tr("调用追踪")}</strong>
         </div>
         {health?.metadataOnly && (
-          <span className="metadataBanner">仅元数据 · 去掉 --metadata 后重启可查看正文</span>
+          <span className="metadataBanner">{tr("仅元数据 · 去掉 --metadata 后重启可查看正文")}</span>
         )}
         <div className={"example" + (live ? " live" : "")} role="status" title={message}>
           <span className="dot" />
           <span>
             {!online
-              ? "正在连接"
+              ? tr("正在连接")
               : health && health.processed < health.total
-                ? "索引中 " + health.processed + "/" + health.total
+                ? tr("索引中 ") + health.processed + "/" + health.total
                 : health?.errors
-                  ? health.errors + " 个包待重试"
+                  ? language === "zh"
+                    ? health.errors + " 个包待重试"
+                    : "Pending retries: " + health.errors
                   : health?.waiting
-                    ? health.waiting + " 个包正在写入"
+                    ? count(health.waiting, "个包正在写入", "active recording")
                     : health?.total
-                      ? "本地 · " +
-                        health.total +
-                        " 个包" +
-                        (health.meta && !health.metadataOnly ? " · " + health.meta + " 仅元数据" : "")
+                      ? tr("本地 · ") +
+                        count(health.total, "个包", "bundle") +
+                        (health.meta && !health.metadataOnly
+                          ? " · " + health.meta + (language === "zh" ? " 仅元数据" : " metadata only")
+                          : "")
                       : message}
           </span>
         </div>
+        <LanguagePicker />
       </header>
       <div className="layout">
         <aside id="sidebar">
           <div className="asideTitle">
-            <h2>会话与轮次</h2>
+            <h2>{tr("会话与轮次")}</h2>
             <label className="sessionFilter">
               <select
-                aria-label="会话类型"
+                aria-label={tr("会话类型")}
                 value={scope}
                 onChange={(e) => setScope(e.target.value as SessionScope)}
               >
-                <option value="user">用户会话</option>
-                <option value="background">后台会话</option>
-                <option value="all">全部会话</option>
+                <option value="user">{tr("用户会话")}</option>
+                <option value="background">{tr("后台会话")}</option>
+                <option value="all">{tr("全部会话")}</option>
               </select>
               <ChevronDown aria-hidden />
             </label>
@@ -351,29 +353,29 @@ function App() {
                 expand(open.size || query ? new Set() : new Set(list.items.map((s) => s.id)));
               }}
             >
-              {open.size || query ? "全部折叠" : "展开会话"}
+              {open.size || query ? tr("全部折叠") : tr("展开会话")}
             </button>
           </div>
           <label className="search">
             <Search />
             <input
               type="search"
-              placeholder="搜索标题、轮次、模型或工具"
-              aria-label="搜索会话、模型或工具"
+              placeholder={tr("搜索标题、轮次、模型或工具")}
+              aria-label={tr("搜索会话、模型或工具")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </label>
-          <nav id="tree" aria-label="调用树">
+          <nav id="tree" aria-label={tr("调用树")}>
             {list.items.map((s, i) => {
-              const day = (d: number) => new Date(d).toLocaleDateString("zh-CN");
+              const day = (d: number) => new Date(d).toLocaleDateString(locale());
               const today = day(s.lastActive) === day(Date.now());
               const nav = { current, expanded: open, toggle, pick, query, version: versionFor(s.id) };
               const result = query && s.matches?.[0];
               return (
                 <Fragment key={s.id}>
                   {(!i || day(s.lastActive) !== day(list.items[i - 1].lastActive)) && (
-                    <div className="sectionLabel">{today ? "今天" : day(s.lastActive)}</div>
+                    <div className="sectionLabel">{today ? tr("今天") : day(s.lastActive)}</div>
                   )}
                   <section className="group">
                     <Branch n={s} nav={nav} />
@@ -382,8 +384,12 @@ function App() {
                         className="mark"
                         onClick={() => navigate({ session: s.id, turn: result.turnId, id: result.id })}
                       >
-                        匹配 · {result.name}
-                        {s.matches && s.matches.length > 1 ? " 等 " + s.matches.length + " 项" : ""}
+                        {tr("匹配")} · {result.name}
+                        {s.matches && s.matches.length > 1
+                          ? language === "zh"
+                            ? " 等 " + s.matches.length + " 项"
+                            : " · " + s.matches.length + " matches"
+                          : ""}
                       </button>
                     )}
                     {open.has(s.id) && <Rounds s={s} nav={nav} />}
@@ -393,10 +399,10 @@ function App() {
             })}
             {list.more && (
               <button className="more" onClick={list.load}>
-                更多会话
+                {tr("更多会话")}
               </button>
             )}
-            {!list.items.length && <p className="empty">{list.loading ? "加载中…" : noResultsText}</p>}
+            {!list.items.length && <p className="empty">{list.loading ? tr("加载中…") : noResultsText}</p>}
           </nav>
         </aside>
         <div id="shade" onClick={() => show(false)} />
@@ -417,9 +423,9 @@ function App() {
               <p>
                 {noResults
                   ? scope !== "all"
-                    ? "切换到“全部会话”可查看其他类型的记录。"
-                    : "请尝试其他搜索词。"
-                  : "等候本地追踪包。检查录制目录和已配置的录制程序，产生新记录后页面会自动刷新。"}
+                    ? tr("切换到“全部会话”可查看其他类型的记录。")
+                    : tr("请尝试其他搜索词。")
+                  : tr("等候本地追踪包。检查录制目录和已配置的录制程序，产生新记录后页面会自动刷新。")}
               </p>
             </section>
           )}
@@ -430,6 +436,28 @@ function App() {
 }
 
 const root = createRoot(document.getElementById("root")!);
+function LanguagePicker() {
+  return (
+    <select
+      className="language"
+      value={language}
+      aria-label={language === "zh" ? "界面语言" : "Language"}
+      onChange={(event) => {
+        selectLanguage(event.target.value === "zh" ? "zh" : "en");
+        renderViewer();
+      }}
+    >
+      <option lang="en" value="en">
+        English
+      </option>
+      <option lang="zh-CN" value="zh">
+        简体中文
+      </option>
+    </select>
+  );
+}
+
+let authenticated = false;
 async function login() {
   const token = location.hash.slice(1);
   if (token) {
@@ -437,14 +465,25 @@ async function login() {
     await fetch("/api/login", { method: "POST", headers: { Authorization: "Bearer " + token } });
   }
   await get("health");
-  root.render(<App />);
+  authenticated = true;
 }
-login().catch(() =>
+
+// Reconcile the same React tree to preserve selection, expansion and loaded payloads.
+function renderViewer() {
+  document.documentElement.lang = locale();
+  document.title =
+    language === "zh" ? "Agent Trace · 本地 Agent 调用追踪" : "Agent Trace · Local trace viewer";
   root.render(
-    <section className="blank">
-      <CircleAlert />
-      <h1>请从本机启动页进入</h1>
-      <p>使用服务启动时生成的 open.html 打开查看器。服务重启后需重新打开启动页。</p>
-    </section>,
-  ),
-);
+    authenticated ? (
+      <App />
+    ) : (
+      <section className="blank">
+        <LanguagePicker />
+        <CircleAlert />
+        <h1>{tr("请从本机启动页进入")}</h1>
+        <p>{tr("使用服务启动时生成的 open.html 打开查看器。服务重启后需重新打开启动页。")}</p>
+      </section>
+    ),
+  );
+}
+login().then(renderViewer, renderViewer);

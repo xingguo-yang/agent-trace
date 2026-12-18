@@ -1,3 +1,4 @@
+import { count, tr } from "./i18n.ts";
 import { ChevronRight } from "lucide-react";
 
 // Keep each recorded batch in place. Re-sent definitions can change between messages.
@@ -8,7 +9,7 @@ function object(value: unknown): Definition | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Definition) : undefined;
 }
 function nameOf(tool: Definition) {
-  return String(tool.name || tool.type || "未命名工具");
+  return String(tool.name || tool.type || tr("未命名工具"));
 }
 export function toolGroups(tools: unknown[], seen: Set<string>) {
   const groups = new Map<string, Group>();
@@ -46,16 +47,16 @@ function Tool({ tool, repeated }: Group["tools"][number]) {
   const format = object(tool.format);
   const description = typeof tool.description === "string" ? tool.description.trim() : "";
   const long = description.length > 300;
-  let signature = tool.type === "function" ? "函数" : String(tool.type ?? "工具");
-  if (tool.type === "custom") signature = "自定义输入";
-  if (properties) signature = schema?.additionalProperties === false ? "无参数" : "未列出参数";
-  if (params.length) signature = params.length + " 个参数";
+  let signature = tool.type === "function" ? tr("函数") : String(tool.type ?? tr("工具"));
+  if (tool.type === "custom") signature = tr("自定义输入");
+  if (properties) signature = schema?.additionalProperties === false ? tr("无参数") : tr("未列出参数");
+  if (params.length) signature = count(params.length, "个参数", "parameter");
   return (
     <details className="toolDefinition">
       <summary>
         <ChevronRight aria-hidden />
         <code>{nameOf(tool)}</code>
-        {repeated && <span className="resent">再次提供</span>}
+        {repeated && <span className="resent">{tr("再次提供")}</span>}
         <span className="signature">{signature}</span>
         {description && (
           <span className={long ? "purpose excerpt" : "purpose"}>{description.slice(0, 300)}</span>
@@ -66,7 +67,7 @@ function Tool({ tool, repeated }: Group["tools"][number]) {
           <details className="fullDescription">
             <summary>
               <ChevronRight aria-hidden />
-              完整说明
+              {tr("完整说明")}
             </summary>
             <div className="toolDescription">{description}</div>
           </details>
@@ -83,13 +84,19 @@ function Tool({ tool, repeated }: Group["tools"][number]) {
                   <dt>
                     <code>{name}</code>
                     <span>{parameterType(param)}</span>
-                    <span className={mandatory ? "required" : ""}>{mandatory ? "必填" : "可选"}</span>
+                    <span className={mandatory ? "required" : ""}>{mandatory ? tr("必填") : tr("可选")}</span>
                   </dt>
                   {typeof param.description === "string" && <dd>{param.description}</dd>}
                   {Array.isArray(param.enum) && (
-                    <dd>可选值　{param.enum.map((x) => JSON.stringify(x)).join(" · ")}</dd>
+                    <dd>
+                      {tr("可选值")}　{param.enum.map((x) => JSON.stringify(x)).join(" · ")}
+                    </dd>
                   )}
-                  {Object.hasOwn(param, "default") && <dd>默认值　{JSON.stringify(param.default)}</dd>}
+                  {Object.hasOwn(param, "default") && (
+                    <dd>
+                      {tr("默认值")}　{JSON.stringify(param.default)}
+                    </dd>
+                  )}
                 </div>
               );
             })}
@@ -97,13 +104,13 @@ function Tool({ tool, repeated }: Group["tools"][number]) {
         )}
         {format && (
           <div className="formatName">
-            输入格式　{[format.type, format.syntax].filter(Boolean).join(" · ")}
+            {tr("输入格式")}　{[format.type, format.syntax].filter(Boolean).join(" · ")}
           </div>
         )}
         <details className="schema">
           <summary>
             <ChevronRight aria-hidden />
-            {format ? "格式定义" : schema ? "参数结构" : "定义详情"}
+            {format ? tr("格式定义") : schema ? tr("参数结构") : tr("定义详情")}
           </summary>
           <pre>
             {typeof format?.definition === "string"
@@ -119,12 +126,12 @@ function Tool({ tool, repeated }: Group["tools"][number]) {
 export function Definitions({ groups }: { groups: Group[] }) {
   return (
     <div className="definitions">
-      <div className="definitionHint">这里列出工具的用途和用法，实际调用见追踪树。</div>
+      <div className="definitionHint">{tr("这里列出工具的用途和用法，实际调用见追踪树。")}</div>
       {groups.map(({ name, tools }) => (
         <section key={name}>
           <h3>
-            <code>{name || "顶层工具"}</code>
-            <span>{tools.length} 个工具</span>
+            <code>{name || tr("顶层工具")}</code>
+            <span>{count(tools.length, "个工具", "tool")}</span>
           </h3>
           {tools.map((item, i) => (
             <Tool key={i} {...item} />

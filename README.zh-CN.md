@@ -19,7 +19,7 @@ Agent Trace 是一个开源的 **Codex 本地追踪查看器**。按会话、轮
 
 ## 快速开始
 
-**还没有追踪包？** 克隆或下载仓库后，用浏览器打开本地 [prototype.html](./prototype.html)，即可[用模拟数据排查一次命令失败](#在原型里排查命令失败)，无需安装依赖。也可在终端[用合成数据验证真实索引流程](./README.md#headless-check-for-coding-agents)，无需启动 Codex 或浏览器。
+**还没有追踪包？** 克隆或下载仓库后，用浏览器打开本地 [prototype.html](./prototype.html)，即可[用模拟数据排查一次命令失败](#在原型里排查命令失败)，无需安装依赖。也可在终端[用模拟数据验证索引流程](#在终端验证索引)，无需启动 Codex 或浏览器。
 
 **已有追踪包？** 准备好 Node.js 24.12 或更高版本、npm 和 Git，执行以下命令。默认直接读取有权访问的本地追踪包，查看时无需安装 Codex 或提供 API Key。
 
@@ -32,6 +32,12 @@ npm start -- --open
 
 服务按 `--root`、`CODEX_ROLLOUT_TRACE_ROOT`、`~/.codex/rollout-traces` 的顺序确定读取目录。若浏览器没有自动打开，请打开终端打印的本地 HTML 文件。启动页含本次登录凭据，请勿分享。按 Ctrl+C 停止服务。
 
+### 切换语言
+
+查看器和[独立演示](./prototype.html)首次打开时跟随浏览器语言。右上角可选择 **简体中文** 或 **English**，浏览器允许本地存储时会记住该站点的选择。切换语言无需重启服务。真实会话的标题、提示词、模型回复和工具输出保留原文。
+
+终端提示默认跟随系统语言。运行 `npm start -- --lang zh --open` 可指定中文，`npm start -- --lang en --open` 可指定英文。`--lang` 只控制命令行输出，浏览器界面可独立选择语言。
+
 ### 如何录制第一条 Codex CLI 追踪
 
 查看器只读源文件，不会启用录制或修改 Codex 配置。若本机的 Codex CLI 支持 [Rollout Trace](https://github.com/openai/codex/blob/main/codex-rs/rollout-trace/README.md)，可在 macOS 或 Linux 上另开一个终端运行以下命令。**追踪包可能含源码、提示词、工具参数和终端输出**，请使用私有目录，先用不含敏感信息的问题试录。
@@ -42,6 +48,22 @@ CODEX_ROLLOUT_TRACE_ROOT="$HOME/.codex/rollout-traces" codex
 ```
 
 这次设置只对该命令启动的 Codex 进程及其子进程生效。完成一轮后，检查目录下是否新增了包含 `manifest.json` 和 `trace.jsonl` 的子目录。查看器会自动刷新。单独启动的桌面应用可能使用不同的环境，之前未录制的请求无法补录。
+
+### 在终端验证索引
+
+在仓库根目录使用 Node.js 24.12+ 和兼容 POSIX 的终端运行以下示例。它在临时目录里创建一个模拟追踪包并执行一次索引，不扫描个人追踪目录，无需安装项目依赖或构建界面。
+
+```sh
+(
+  set -e
+  demo=$(mktemp -d)
+  unset TRACE_CODEX_V2 TRACE_CODEX_V3
+  node --input-type=module -e 'import { recording } from "./tests/recording.ts"; recording(process.argv[1])' "$demo/traces"
+  HOME="$demo" node server/main.ts --root "$demo/traces" --once
+)
+```
+
+预期 JSON 中 `total` 和 `processed` 均为 1，`errors` 和 `meta` 均为 0，表示已成功索引模拟包，并且可以读取正文。
 
 ### 启动与排查
 

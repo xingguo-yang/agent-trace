@@ -38,7 +38,7 @@ export interface AgentAdapter {
 
 const sensitive =
   /(?:^|[-_])(?:authorization|cookies?|api[-_]?key|password|passwd|secret|token|encrypted_content|private_key|accessKeyId|accessToken|refreshToken|clientSecret)$/i;
-const mask = "[已隐藏]";
+const mask = "[***]";
 export function scrub(text: string) {
   return text
     .replace(/\b((?:set-)?cookie\s*:\s*)[^\r\n]+/gi, "$1" + mask)

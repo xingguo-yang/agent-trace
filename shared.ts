@@ -43,6 +43,8 @@ export interface NodeInfo {
   status: string;
   revision: string;
   subtask?: boolean;
+  /** Only generated labels can be translated. */
+  generatedName?: boolean;
   /** Set by the adapter only for a recognized background task. */
   backgroundTask?: string;
   reason?: string;
