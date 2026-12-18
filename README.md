@@ -8,7 +8,7 @@ Agent Trace is an open-source **Codex trace viewer** for debugging AI agent sess
 
 The viewer reads **Codex Rollout Trace** bundles (v2 and v3) from disk. It runs as one Node.js process with embedded SQLite. No API key, cloud tracing account, proxy, or OpenTelemetry Collector is required to view a recording. The UI is in Chinese.
 
-![Agent Trace showing a Codex session tree with the recorded model input and output side by side, using sample data](./preview.png)
+![Agent Trace showing a failed test in the prepared Codex prompt alongside the model’s suggested SQL fix, using sample data](./preview.png)
 
 [Session overview](./preview-session.png) · [Turn details](./preview-turn.png) · [Model request and response](./preview.png)
 

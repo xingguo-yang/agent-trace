@@ -13,6 +13,8 @@ Agent Trace 是一个开源的 **Codex 本地追踪查看器**。按会话、轮
 
 当前接入 **Codex Rollout Trace v2、v3**。普通的 `~/.codex/sessions` 会话日志无法直接导入。Claude Code 和 OpenCode 仅是设计中的适配器示例。
 
+![Agent Trace 实际界面，使用模拟数据并排展示 Codex 历史输入中的测试失败结果与模型给出的排序修复建议](./preview.png)
+
 [会话预览](./preview-session.png) · [轮次预览](./preview-turn.png) · [模型输入输出预览](./preview.png)
 
 ## 快速开始
@@ -80,8 +82,6 @@ CODEX_ROLLOUT_TRACE_ROOT="$HOME/.codex/rollout-traces" codex
 ## 在原型里排查命令失败
 
 克隆仓库后，在浏览器中打开 [prototype.html](./prototype.html) 即可体验以下模拟场景，无需安装依赖或提供追踪包。服务页面只显示本机实际采集的数据。
-
-![Codex 调用追踪示例，左侧为会话调用树，右侧并排显示本次输入和模型输出](./preview.png)
 
 1. 点击“候选人搜索排序”，查看每轮提问与答复、累计耗时和缓存命中率。点名称查看详情，点箭头只控制折叠。
 2. 进入“定位同分排序问题”，选择 `gpt-example #2`。切换“本次输入”和“历史输入”，对照实际发送的 1 项结果和准备阶段的 5 项上下文。
